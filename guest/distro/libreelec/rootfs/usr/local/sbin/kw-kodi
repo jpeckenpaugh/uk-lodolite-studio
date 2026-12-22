@@ -1,0 +1,31 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Pooya Parsa <pooya@pi0.io>
+# Kodi launcher of the LibreELEC image, run by the inittab as a respawned
+# process in the background: what the image's kodi.service does with
+# systemd. kodi-config (the service's ExecStartPre) prepares /storage/.kodi
+# and writes /run/libreelec/kodi.conf; kodi.sh runs kodi.bin with the
+# environment of /usr/lib/kodi/kodi.conf (HOME=/storage, KODI_HOME,
+# KODI_TEMP, KODI_AUDIO_ARGS) and the generated /run/libreelec/kodi.conf.
+# It waits for the DHCP job first (net wait), restarts Kodi 2 s after it
+# exits (Restart=always) and appends its output to kodi.out (Kodi logs in
+# kodi.log). Kodi draws through Mesa's EGL/GLESv2 on /dev/dri (GBM), with
+# ALSA/PulseAudio and libinput/udev libraries in the image.
+
+# unkernel: Kodi in the background.
+. /etc/profile
+set -a
+. /usr/lib/kodi/kodi.conf
+set +a
+mkdir -p /storage/.kodi/temp /run/libreelec /run/kodi
+/usr/lib/kw/net wait 2>/dev/null || true
+while :; do
+	/usr/lib/kodi/kodi-config
+	set -a
+	. /run/libreelec/kodi.conf
+	[ ! -f /run/libreelec/debug/kodi.conf ] || . /run/libreelec/debug/kodi.conf
+	set +a
+	/usr/lib/kodi/kodi.sh --standalone -fs $KODI_AUDIO_ARGS $KODI_ARGS $KODI_DEBUG \
+		</dev/null >>/storage/.kodi/temp/kodi.out 2>&1
+	sleep 2
+done

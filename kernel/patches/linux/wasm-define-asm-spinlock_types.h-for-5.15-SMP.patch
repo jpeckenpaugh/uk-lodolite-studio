@@ -1,0 +1,49 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: unkernel <unkernel@localhost>
+Date: Tue, 22 Dec 2026 06:38:06 -0500
+Subject: [PATCH] wasm: define asm/spinlock_types.h for 5.15 SMP
+
+---
+ arch/wasm/include/asm/Kbuild           | 1 -
+ arch/wasm/include/asm/spinlock.h       | 2 +-
+ arch/wasm/include/asm/spinlock_types.h | 9 +++++++++
+ 3 files changed, 10 insertions(+), 2 deletions(-)
+ create mode 100644 arch/wasm/include/asm/spinlock_types.h
+
+diff --git a/arch/wasm/include/asm/Kbuild b/arch/wasm/include/asm/Kbuild
+--- a/arch/wasm/include/asm/Kbuild
++++ b/arch/wasm/include/asm/Kbuild
+@@ -5,7 +5,6 @@ generic-y += asm-offsets.h
+ generic-y += extable.h
+ generic-y += kvm_para.h
+ generic-y += qrwlock.h
+-generic-y += spinlock_types.h
+ generic-y += tlb.h
+ generic-y += user.h
+ generic-y += vmlinux.lds.h
+diff --git a/arch/wasm/include/asm/spinlock.h b/arch/wasm/include/asm/spinlock.h
+--- a/arch/wasm/include/asm/spinlock.h
++++ b/arch/wasm/include/asm/spinlock.h
+@@ -24,7 +24,7 @@
+  * turns 0 takes a ticket. arch_spin_is_contended() sees only tickets.
+  */
+ #include <linux/atomic.h>
+-#include <asm-generic/spinlock_types.h>
++#include <asm/spinlock_types.h>
+ 
+ void kw_ticket_wait(arch_spinlock_t *lock, u16 ticket);
+ void kw_ticket_kick(arch_spinlock_t *lock);
+diff --git a/arch/wasm/include/asm/spinlock_types.h b/arch/wasm/include/asm/spinlock_types.h
+new file mode 100644
+--- /dev/null
++++ b/arch/wasm/include/asm/spinlock_types.h
+@@ -0,0 +1,9 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef __ASM_WASM_SPINLOCK_TYPES_H
++#define __ASM_WASM_SPINLOCK_TYPES_H
++
++#include <linux/types.h>
++#include <asm-generic/qspinlock_types.h>
++#include <asm-generic/qrwlock_types.h>
++
++#endif /* __ASM_WASM_SPINLOCK_TYPES_H */

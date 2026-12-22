@@ -9,32 +9,69 @@ snapshots itself (CONFIG_KW_PARK) and needs the same reseed, so that two
 machines resumed from one snapshot do not share the CRNG's output. Build
 it, and the vmfork notifier chain, with CONFIG_KW_PARK as well.
 ---
- drivers/char/random.c  | 3 ++-
- include/linux/random.h | 2 +-
- 2 files changed, 3 insertions(+), 2 deletions(-)
+ drivers/char/random.c  | 33 +++++++++++++++++++++++++++++++++
+ include/linux/random.h |  9 +++++++++
+ 2 files changed, 42 insertions(+)
 
 diff --git a/drivers/char/random.c b/drivers/char/random.c
 --- a/drivers/char/random.c
 +++ b/drivers/char/random.c
-@@ -972,7 +972,8 @@ void __init add_bootloader_randomness(const void *buf, size_t len)
+@@ -893,6 +893,39 @@ void __init add_bootloader_randomness(const void *buf, size_t len)
  		credit_init_bits(len * 8);
  }
  
--#if IS_ENABLED(CONFIG_VMGENID)
 +/* arch/wasm (CONFIG_KW_PARK) calls it when it resumes from a snapshot. */
 +#if IS_ENABLED(CONFIG_VMGENID) || IS_ENABLED(CONFIG_KW_PARK)
- static BLOCKING_NOTIFIER_HEAD(vmfork_chain);
- 
- /*
++static BLOCKING_NOTIFIER_HEAD(vmfork_chain);
++
++/*
++ * Handle a new unique VM ID, which is unique, not secret, so we
++ * don't credit it, but we do immediately force a reseed after so
++ * that it's used by the crng posthaste.
++ */
++void __cold add_vmfork_randomness(const void *unique_vm_id, size_t len)
++{
++	add_device_randomness(unique_vm_id, len);
++	if (crng_ready()) {
++		crng_reseed();
++		pr_notice("crng reseeded due to virtual machine fork\n");
++	}
++	blocking_notifier_call_chain(&vmfork_chain, 0, NULL);
++}
++EXPORT_SYMBOL_GPL(add_vmfork_randomness);
++
++int __cold register_random_vmfork_notifier(struct notifier_block *nb)
++{
++	return blocking_notifier_chain_register(&vmfork_chain, nb);
++}
++EXPORT_SYMBOL_GPL(register_random_vmfork_notifier);
++
++int __cold unregister_random_vmfork_notifier(struct notifier_block *nb)
++{
++	return blocking_notifier_chain_unregister(&vmfork_chain, nb);
++}
++EXPORT_SYMBOL_GPL(unregister_random_vmfork_notifier);
++#endif
++
+ struct fast_pool {
+ 	unsigned long pool[4];
+ 	unsigned long last;
 diff --git a/include/linux/random.h b/include/linux/random.h
 --- a/include/linux/random.h
 +++ b/include/linux/random.h
-@@ -27,7 +27,7 @@ static inline void add_latent_entropy(void)
+@@ -28,6 +28,15 @@ static inline void add_latent_entropy(void)
  #endif
  }
  
--#if IS_ENABLED(CONFIG_VMGENID)
 +#if IS_ENABLED(CONFIG_VMGENID) || IS_ENABLED(CONFIG_KW_PARK)
- void add_vmfork_randomness(const void *unique_vm_id, size_t len);
- int register_random_vmfork_notifier(struct notifier_block *nb);
- int unregister_random_vmfork_notifier(struct notifier_block *nb);
++void add_vmfork_randomness(const void *unique_vm_id, size_t len);
++int register_random_vmfork_notifier(struct notifier_block *nb);
++int unregister_random_vmfork_notifier(struct notifier_block *nb);
++#else
++static inline int register_random_vmfork_notifier(struct notifier_block *nb) { return 0; }
++static inline int unregister_random_vmfork_notifier(struct notifier_block *nb) { return 0; }
++#endif
++
+ void get_random_bytes(void *buf, size_t len);
+ size_t __must_check get_random_bytes_arch(void *buf, size_t len);
+ u32 get_random_u32(void);

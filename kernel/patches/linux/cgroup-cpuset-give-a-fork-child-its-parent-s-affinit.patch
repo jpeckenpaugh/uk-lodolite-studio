@@ -22,23 +22,26 @@ what sched_getaffinity() reports for it.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
- kernel/cgroup/cpuset.c | 7 ++++++-
- 1 file changed, 6 insertions(+), 1 deletion(-)
+ kernel/cgroup/cpuset.c | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
 
 diff --git a/kernel/cgroup/cpuset.c b/kernel/cgroup/cpuset.c
 --- a/kernel/cgroup/cpuset.c
 +++ b/kernel/cgroup/cpuset.c
-@@ -4057,7 +4057,12 @@ static void cpuset_fork(struct task_struct *task)
- 		if (cs == &top_cpuset)
- 			return;
+@@ -3049,9 +3049,15 @@ static void cpuset_fork(struct task_struct *task)
+ 	if (task_css_is_root(task, cpuset_cgrp_id))
+ 		return;
  
--		set_cpus_allowed_ptr(task, current->cpus_ptr);
-+		/*
-+		 * The parent's affinity, not cpus_ptr: under migrate_disable()
-+		 * that is only the CPU the parent last ran on, and the child
-+		 * would keep it as its affinity.
-+		 */
-+		set_cpus_allowed_ptr(task, &current->cpus_mask);
- 		/*
- 		 * A cpuset.mems update can update current->mems_allowed
- 		 * concurrently, so retry it again if it really happens.
+-	set_cpus_allowed_ptr(task, current->cpus_ptr);
++	/*
++	 * The parent's affinity, not cpus_ptr: under migrate_disable()
++	 * that is only the CPU the parent last ran on, and the child
++	 * would keep it as its affinity.
++	 */
++	set_cpus_allowed_ptr(task, &current->cpus_mask);
+ 	task->mems_allowed = current->mems_allowed;
+ }
++}
+ 
+ struct cgroup_subsys cpuset_cgrp_subsys = {
+ 	.css_alloc	= cpuset_css_alloc,

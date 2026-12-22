@@ -1,0 +1,106 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: unkernel <unkernel@localhost>
+Date: Tue, 22 Dec 2026 05:44:42 -0500
+Subject: [PATCH] wasm: use the 5.15 generic syscall table
+
+---
+ arch/wasm/include/asm/syscall.h     |  2 +-
+ arch/wasm/include/asm/unistd.h      |  1 -
+ arch/wasm/include/uapi/asm/unistd.h | 30 +++++++++--------------------
+ arch/wasm/kernel/syscall_table.c    | 17 +++++++---------
+ 4 files changed, 17 insertions(+), 33 deletions(-)
+
+diff --git a/arch/wasm/include/asm/syscall.h b/arch/wasm/include/asm/syscall.h
+--- a/arch/wasm/include/asm/syscall.h
++++ b/arch/wasm/include/asm/syscall.h
+@@ -15,7 +15,7 @@
+  */
+ 
+ typedef long (*syscall_t)(const struct pt_regs *);
+-extern void * const sys_call_table[];
++extern const syscall_t sys_call_table[];
+ 
+ static inline int syscall_get_nr(struct task_struct *task, struct pt_regs *regs)
+ {
+diff --git a/arch/wasm/include/asm/unistd.h b/arch/wasm/include/asm/unistd.h
+--- a/arch/wasm/include/asm/unistd.h
++++ b/arch/wasm/include/asm/unistd.h
+@@ -4,7 +4,6 @@
+ 
+ /* Same set of wants as arm64 (no compat): user mode sees the arm64 syscall ABI. */
+ #define __ARCH_WANT_SYS_CLONE
+-#define __ARCH_WANT_NEW_STAT
+ 
+ #include <uapi/asm/unistd.h>
+ 
+diff --git a/arch/wasm/include/uapi/asm/unistd.h b/arch/wasm/include/uapi/asm/unistd.h
+--- a/arch/wasm/include/uapi/asm/unistd.h
++++ b/arch/wasm/include/uapi/asm/unistd.h
+@@ -1,23 +1,11 @@
+ /* SPDX-License-Identifier: GPL-2.0 WITH Linux-syscall-note */
+-/*
+- * Copyright (C) 2018 David Abdurachmanov <david.abdurachmanov@gmail.com>
+- *
+- * This program is free software; you can redistribute it and/or modify
+- * it under the terms of the GNU General Public License version 2 as
+- * published by the Free Software Foundation.
+- *
+- * This program is distributed in the hope that it will be useful,
+- * but WITHOUT ANY WARRANTY; without even the implied warranty of
+- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+- * GNU General Public License for more details.
+- *
+- * You should have received a copy of the GNU General Public License
+- * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+- */
+-#include <asm/bitsperlong.h>
+-
+-#if __BITS_PER_LONG == 64
+-#include <asm/unistd_64.h>
+-#else
+-#include <asm/unistd_32.h>
++#ifdef __LP64__
++#define __ARCH_WANT_RENAMEAT
++#define __ARCH_WANT_NEW_STAT
++#define __ARCH_WANT_SET_GET_RLIMIT
++#define __ARCH_WANT_TIME32_SYSCALLS
++#define __ARCH_WANT_SYS_CLONE3
++#define __ARCH_WANT_MEMFD_SECRET
+ #endif
++
++#include <asm-generic/unistd.h>
+diff --git a/arch/wasm/kernel/syscall_table.c b/arch/wasm/kernel/syscall_table.c
+--- a/arch/wasm/kernel/syscall_table.c
++++ b/arch/wasm/kernel/syscall_table.c
+@@ -1,24 +1,21 @@
+ // SPDX-License-Identifier: GPL-2.0-only
+-/* arm64 syscall table (generated from scripts/syscall.tbl, abis as arm64). */
++/* arm64 syscall table (5.15 generic unistd with arm64 ABIs). */
+ 
+-#include <linux/linkage.h>
++#include <linux/compiler.h>
+ #include <linux/syscalls.h>
+-#include <asm-generic/syscalls.h>
+ #include <asm/syscall.h>
+ 
+-#define __SYSCALL_WITH_COMPAT(nr, native, compat) __SYSCALL(nr, native)
+-
+ /* arm64 rejects PER_LINUX32 (no AArch32 at EL0): sys.c. */
+ #define __wasm_sys_personality __wasm_sys_arm64_personality
+ 
+ #undef __SYSCALL
+-#define __SYSCALL(nr, call)	asmlinkage long __wasm_##call(const struct pt_regs *);
+-#include <asm/syscall_table_64.h>
++#define __SYSCALL(nr, sym)	asmlinkage long __wasm_##sym(const struct pt_regs *);
++#include <asm/unistd.h>
+ 
+ #undef __SYSCALL
+-#define __SYSCALL(nr, call)	[nr] = __wasm_##call,
++#define __SYSCALL(nr, sym)	[nr] = __wasm_##sym,
+ 
+-void * const sys_call_table[__NR_syscalls] = {
++const syscall_t sys_call_table[__NR_syscalls] = {
+ 	[0 ... __NR_syscalls - 1] = __wasm_sys_ni_syscall,
+-#include <asm/syscall_table_64.h>
++#include <asm/unistd.h>
+ };

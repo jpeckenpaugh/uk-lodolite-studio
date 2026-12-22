@@ -1,0 +1,52 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: unkernel <unkernel@localhost>
+Date: Tue, 22 Dec 2026 06:49:46 -0500
+Subject: [PATCH] wasm: read 5.15 task_struct::cpu for smp_processor_id
+
+---
+ arch/wasm/include/asm/smp.h | 7 ++++++-
+ arch/wasm/kernel/smp.c      | 8 +++++++-
+ 2 files changed, 13 insertions(+), 2 deletions(-)
+
+diff --git a/arch/wasm/include/asm/smp.h b/arch/wasm/include/asm/smp.h
+--- a/arch/wasm/include/asm/smp.h
++++ b/arch/wasm/include/asm/smp.h
+@@ -13,7 +13,12 @@
+  * moves to another CPU only while it is switched out where its stack can
+  * be dropped (ARCH_TASKS_STAY_ON_CPU, process.c).
+  */
+-#define raw_smp_processor_id() (current_thread_info()->cpu)
++/*
++ * 5.15 keeps a task's current CPU in task_struct::cpu (THREAD_INFO_IN_TASK;
++ * thread_info.cpu is not updated by __set_task_cpu there), see smp.c.
++ */
++unsigned int wasm_smp_processor_id(void);
++#define raw_smp_processor_id() (wasm_smp_processor_id())
+ 
+ void arch_send_call_function_ipi_mask(const struct cpumask *mask);
+ void arch_send_call_function_single_ipi(int cpu);
+diff --git a/arch/wasm/kernel/smp.c b/arch/wasm/kernel/smp.c
+--- a/arch/wasm/kernel/smp.c
++++ b/arch/wasm/kernel/smp.c
+@@ -34,6 +34,12 @@
+ 
+ static DECLARE_COMPLETION(cpu_running);
+ 
++/* 5.15 THREAD_INFO_IN_TASK: task_cpu(current) is current->cpu. */
++unsigned int wasm_smp_processor_id(void)
++{
++	return READ_ONCE(current->cpu);
++}
++
+ /*
+  * The other CPUs come up after boot, by default: a CPU's host thread takes
+  * a while to start, and smp_init() brings the CPUs up one after another,
+@@ -175,7 +181,7 @@ int __cpu_up(unsigned int cpu, struct task_struct *tidle)
+ {
+ 	int ret;
+ 
+-	tidle->thread_info.cpu = cpu;
++	tidle->cpu = cpu;
+ 	ret = wasm_cpu_start(cpu, tidle);
+ 	if (ret) {
+ 		pr_crit("CPU%u: the host cannot start it (%d)\n", cpu, ret);

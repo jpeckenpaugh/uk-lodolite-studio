@@ -56,8 +56,8 @@ diff --git a/drivers/net/Makefile b/drivers/net/Makefile
  obj-$(CONFIG_DUMMY) += dummy.o
 +obj-$(CONFIG_KWNET) += kwnet.o
  obj-$(CONFIG_WIREGUARD) += wireguard/
- obj-$(CONFIG_OVPN) += ovpn/
  obj-$(CONFIG_EQUALIZER) += eql.o
+ obj-$(CONFIG_IFB) += ifb.o
 diff --git a/drivers/net/kwnet.c b/drivers/net/kwnet.c
 new file mode 100644
 --- /dev/null

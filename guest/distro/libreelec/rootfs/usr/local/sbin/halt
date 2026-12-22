@@ -1,0 +1,12 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Pooya Parsa <pooya@pi0.io>
+# halt of the LibreELEC image: leaves its name in /run/kw-shutdown for
+# /usr/lib/kw/shutdown (run by the base busybox init from /etc/inittab),
+# which stops every process, leaves /data clean and halts through the
+# base's busybox. The image's /usr/sbin/halt is a link here (build.sh and
+# rootfs/usr/sbin); sessions are root's, so no sudo is needed.
+
+# unkernel: halt for the image.
+echo halt > /run/kw-shutdown
+/run/kw-lower/bin/busybox halt "$@" || { r=$?; rm -f /run/kw-shutdown; exit $r; }

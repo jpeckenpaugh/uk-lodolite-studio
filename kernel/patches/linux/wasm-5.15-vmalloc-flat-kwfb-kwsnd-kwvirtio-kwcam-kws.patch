@@ -1,0 +1,311 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: unkernel <unkernel@localhost>
+Date: Tue, 22 Dec 2026 05:55:06 -0500
+Subject: [PATCH] wasm: 5.15 vmalloc-flat, kwfb, kwsnd, kwvirtio, kwcam,
+ kwserial adaptations
+
+---
+ drivers/media/platform/kwcam.c |  5 ++-
+ drivers/tty/serial/kwserial.c  |  2 +-
+ drivers/video/fbdev/kwfb.c     |  5 ++-
+ drivers/virtio/kwvirtio.c      |  2 +-
+ mm/vmalloc-flat.c              | 71 +++++++++++++++++-----------------
+ sound/drivers/kwsnd.c          | 13 ++++---
+ 6 files changed, 51 insertions(+), 47 deletions(-)
+
+diff --git a/drivers/media/platform/kwcam.c b/drivers/media/platform/kwcam.c
+--- a/drivers/media/platform/kwcam.c
++++ b/drivers/media/platform/kwcam.c
+@@ -261,7 +261,7 @@ static void kwcam_mem_mapped(void *priv, struct vm_area_struct *vma)
+ 	unsigned long flags;
+ 
+ 	if (!(vma->vm_flags & VM_WRITE)) {
+-		vm_flags_clear(vma, VM_MAYWRITE);
++		vma->vm_flags &= ~VM_MAYWRITE;
+ 		return;
+ 	}
+ 	spin_lock_irqsave(&kwcam_mem_lock, flags);
+@@ -936,7 +936,8 @@ static int __init kwcam_init(void)
+ 	mutex_init(&cam->lock);
+ 	spin_lock_init(&cam->qlock);
+ 	INIT_LIST_HEAD(&cam->buf_list);
+-	hrtimer_setup(&cam->timer, kwcam_tick, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
++	hrtimer_init(&cam->timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
++	cam->timer.function = kwcam_tick;
+ 	kwcam_fill_fmt(&cam->fmt, cam->formats[0], 640, 480);
+ 	cam->fps = kwcam_rates[0];
+ 
+diff --git a/drivers/tty/serial/kwserial.c b/drivers/tty/serial/kwserial.c
+--- a/drivers/tty/serial/kwserial.c
++++ b/drivers/tty/serial/kwserial.c
+@@ -752,7 +752,7 @@ static int __init kwserial_init(void)
+ 		return 0;
+ 	n = min(n, KWSERIAL_MAX_PORTS);
+ 
+-	kwserial_ports = kzalloc_objs(*kwserial_ports, n);
++	kwserial_ports = kcalloc(n, sizeof(*kwserial_ports), GFP_KERNEL);
+ 	if (!kwserial_ports)
+ 		return -ENOMEM;
+ 	kwserial_pdev = platform_device_register_simple("kwserial", -1, NULL, 0);
+diff --git a/drivers/video/fbdev/kwfb.c b/drivers/video/fbdev/kwfb.c
+--- a/drivers/video/fbdev/kwfb.c
++++ b/drivers/video/fbdev/kwfb.c
+@@ -65,7 +65,7 @@
+ #define KWFB_DEF_H	480
+ #define KWFB_MIN	64		/* pixels, each side */
+ #define KWFB_MAX	4096		/* pixels, each side */
+-#define KWFB_MAX_BYTES	(PAGE_SIZE << MAX_PAGE_ORDER)
++#define KWFB_MAX_BYTES	(PAGE_SIZE << (MAX_ORDER - 1))
+ /* DRM_FORMAT_XRGB8888 and DRM_FORMAT_ARGB8888, fourccs "XR24", "AR24". */
+ #define KWFB_XRGB8888	0x34325258
+ #define KWFB_ARGB8888	0x34325241
+@@ -355,7 +355,8 @@ static const struct fb_ops kwfb_ops = {
+ 	.owner		= THIS_MODULE,
+ 	.fb_open	= kwfb_open,
+ 	.fb_release	= kwfb_release,
+-	__FB_DEFAULT_SYSMEM_OPS_RDWR,
++	.fb_read	= fb_sys_read,
++	.fb_write	= fb_sys_write,
+ 	.fb_check_var	= kwfb_check_var,
+ 	.fb_set_par	= kwfb_set_par,
+ 	.fb_mmap	= kwfb_mmap,
+diff --git a/drivers/virtio/kwvirtio.c b/drivers/virtio/kwvirtio.c
+--- a/drivers/virtio/kwvirtio.c
++++ b/drivers/virtio/kwvirtio.c
+@@ -413,7 +413,7 @@ static int __init kwvirtio_add(u32 index, int id)
+ 	pdev = platform_device_register_full(&info);
+ 	if (IS_ERR(pdev))
+ 		return PTR_ERR(pdev);
+-	kd = kzalloc_obj(*kd);
++	kd = kzalloc(sizeof(*kd), GFP_KERNEL);
+ 	if (!kd) {
+ 		platform_device_unregister(pdev);
+ 		return -ENOMEM;
+diff --git a/mm/vmalloc-flat.c b/mm/vmalloc-flat.c
+--- a/mm/vmalloc-flat.c
++++ b/mm/vmalloc-flat.c
+@@ -35,20 +35,20 @@ void vfree(const void *addr)
+ }
+ EXPORT_SYMBOL(vfree);
+ 
+-void *__vmalloc_noprof(unsigned long size, gfp_t gfp_mask)
++void *__vmalloc(unsigned long size, gfp_t gfp_mask)
+ {
+ 	/*
+ 	 *  You can't specify __GFP_HIGHMEM with kmalloc() since kmalloc()
+ 	 * returns only a logical address.
+ 	 */
+-	return kmalloc_noprof(size, (gfp_mask | __GFP_COMP) & ~__GFP_HIGHMEM);
++	return kmalloc(size, (gfp_mask | __GFP_COMP) & ~__GFP_HIGHMEM);
+ }
+-EXPORT_SYMBOL(__vmalloc_noprof);
++EXPORT_SYMBOL(__vmalloc);
+ 
+ void *vrealloc_node_align_noprof(const void *p, size_t size, unsigned long align,
+ 				 gfp_t flags, int node)
+ {
+-	return krealloc_noprof(p, size, (flags | __GFP_COMP) & ~__GFP_HIGHMEM);
++	return krealloc(p, size, (flags | __GFP_COMP) & ~__GFP_HIGHMEM);
+ }
+ 
+ void *__vmalloc_node_range_noprof(unsigned long size, unsigned long align,
+@@ -56,20 +56,20 @@ void *__vmalloc_node_range_noprof(unsigned long size, unsigned long align,
+ 		pgprot_t prot, unsigned long vm_flags, int node,
+ 		const void *caller)
+ {
+-	return __vmalloc_noprof(size, gfp_mask);
++	return __vmalloc(size, gfp_mask);
+ }
+ 
+-void *__vmalloc_node_noprof(unsigned long size, unsigned long align, gfp_t gfp_mask,
++void *__vmalloc_node(unsigned long size, unsigned long align, gfp_t gfp_mask,
+ 		int node, const void *caller)
+ {
+-	return __vmalloc_noprof(size, gfp_mask);
++	return __vmalloc(size, gfp_mask);
+ }
+ 
+-void *vmalloc_user_noprof(unsigned long size)
++void *vmalloc_user(unsigned long size)
+ {
+-	return __vmalloc_noprof(size, GFP_KERNEL | __GFP_ZERO);
++	return __vmalloc(size, GFP_KERNEL | __GFP_ZERO);
+ }
+-EXPORT_SYMBOL(vmalloc_user_noprof);
++EXPORT_SYMBOL(vmalloc_user);
+ 
+ struct page *vmalloc_to_page(const void *addr)
+ {
+@@ -83,13 +83,14 @@ unsigned long vmalloc_to_pfn(const void *addr)
+ }
+ EXPORT_SYMBOL(vmalloc_to_pfn);
+ 
+-long vread_iter(struct iov_iter *iter, const char *addr, size_t count)
++long vread(char *buf, char *addr, unsigned long count)
+ {
+ 	/* Don't allow overflow */
+-	if ((unsigned long) addr + count < count)
+-		count = -(unsigned long) addr;
++	if ((unsigned long) buf + count < count)
++		count = -(unsigned long) buf;
+ 
+-	return copy_to_iter(addr, count, iter);
++	memcpy(buf, addr, count);
++	return count;
+ }
+ 
+ /*
+@@ -103,11 +104,11 @@ long vread_iter(struct iov_iter *iter, const char *addr, size_t count)
+  *	For tight control over page level allocator and protection flags
+  *	use __vmalloc() instead.
+  */
+-void *vmalloc_noprof(unsigned long size)
++void *vmalloc(unsigned long size)
+ {
+-	return __vmalloc_noprof(size, GFP_KERNEL);
++	return __vmalloc(size, GFP_KERNEL);
+ }
+-EXPORT_SYMBOL(vmalloc_noprof);
++EXPORT_SYMBOL(vmalloc);
+ 
+ /*
+  *	vmalloc_huge_node  -  allocate virtually contiguous memory, on a node
+@@ -122,9 +123,9 @@ EXPORT_SYMBOL(vmalloc_noprof);
+  *	Due to NOMMU implications the node argument and HUGE page attribute is
+  *	ignored.
+  */
+-void *vmalloc_huge_node_noprof(unsigned long size, gfp_t gfp_mask, int node)
++void *vmalloc_huge_node(unsigned long size, gfp_t gfp_mask, int node)
+ {
+-	return __vmalloc_noprof(size, gfp_mask);
++	return __vmalloc(size, gfp_mask);
+ }
+ 
+ /*
+@@ -139,11 +140,11 @@ void *vmalloc_huge_node_noprof(unsigned long size, gfp_t gfp_mask, int node)
+  *	For tight control over page level allocator and protection flags
+  *	use __vmalloc() instead.
+  */
+-void *vzalloc_noprof(unsigned long size)
++void *vzalloc(unsigned long size)
+ {
+-	return __vmalloc_noprof(size, GFP_KERNEL | __GFP_ZERO);
++	return __vmalloc(size, GFP_KERNEL | __GFP_ZERO);
+ }
+-EXPORT_SYMBOL(vzalloc_noprof);
++EXPORT_SYMBOL(vzalloc);
+ 
+ /**
+  * vmalloc_node - allocate memory on a specific node
+@@ -156,11 +157,11 @@ EXPORT_SYMBOL(vzalloc_noprof);
+  * For tight control over page level allocator and protection flags
+  * use __vmalloc() instead.
+  */
+-void *vmalloc_node_noprof(unsigned long size, int node)
++void *vmalloc_node(unsigned long size, int node)
+ {
+-	return vmalloc_noprof(size);
++	return vmalloc(size);
+ }
+-EXPORT_SYMBOL(vmalloc_node_noprof);
++EXPORT_SYMBOL(vmalloc_node);
+ 
+ /**
+  * vzalloc_node - allocate memory on a specific node with zero fill
+@@ -174,11 +175,11 @@ EXPORT_SYMBOL(vmalloc_node_noprof);
+  * For tight control over page level allocator and protection flags
+  * use __vmalloc() instead.
+  */
+-void *vzalloc_node_noprof(unsigned long size, int node)
++void *vzalloc_node(unsigned long size, int node)
+ {
+-	return vzalloc_noprof(size);
++	return vzalloc(size);
+ }
+-EXPORT_SYMBOL(vzalloc_node_noprof);
++EXPORT_SYMBOL(vzalloc_node);
+ 
+ /**
+  * vmalloc_32  -  allocate virtually contiguous memory (32bit addressable)
+@@ -187,11 +188,11 @@ EXPORT_SYMBOL(vzalloc_node_noprof);
+  *	Allocate enough 32bit PA addressable pages to cover @size from the
+  *	page level allocator and map them into contiguous kernel virtual space.
+  */
+-void *vmalloc_32_noprof(unsigned long size)
++void *vmalloc_32(unsigned long size)
+ {
+-	return __vmalloc_noprof(size, GFP_KERNEL);
++	return __vmalloc(size, GFP_KERNEL);
+ }
+-EXPORT_SYMBOL(vmalloc_32_noprof);
++EXPORT_SYMBOL(vmalloc_32);
+ 
+ /**
+  * vmalloc_32_user - allocate zeroed virtually contiguous 32bit memory
+@@ -203,11 +204,11 @@ EXPORT_SYMBOL(vmalloc_32_noprof);
+  * VM_USERMAP is set on the corresponding VMA so that subsequent calls to
+  * remap_vmalloc_range() are permissible.
+  */
+-void *vmalloc_32_user_noprof(unsigned long size)
++void *vmalloc_32_user(unsigned long size)
+ {
+-	return vmalloc_user_noprof(size);
++	return vmalloc_user(size);
+ }
+-EXPORT_SYMBOL(vmalloc_32_user_noprof);
++EXPORT_SYMBOL(vmalloc_32_user);
+ 
+ static bool pages_contiguous(struct page **pages, unsigned int count)
+ {
+@@ -272,7 +273,7 @@ int remap_vmalloc_range_partial(struct vm_area_struct *vma, unsigned long uaddr,
+ 		kaddr += PAGE_SIZE;
+ 		size -= PAGE_SIZE;
+ 	}
+-	vm_flags_set(vma, VM_DONTEXPAND | VM_DONTDUMP);
++	vma->vm_flags |= VM_DONTEXPAND | VM_DONTDUMP;
+ 	return 0;
+ }
+ 
+diff --git a/sound/drivers/kwsnd.c b/sound/drivers/kwsnd.c
+--- a/sound/drivers/kwsnd.c
++++ b/sound/drivers/kwsnd.c
+@@ -356,12 +356,13 @@ static int kwsnd_open(struct snd_pcm_substream *substream)
+ 	struct kwsnd_stream *s;
+ 	int err;
+ 
+-	s = kzalloc_obj(*s);
++	s = kzalloc(sizeof(*s), GFP_KERNEL);
+ 	if (!s)
+ 		return -ENOMEM;
+ 	s->substream = substream;
+ 	s->capture = substream->stream == SNDRV_PCM_STREAM_CAPTURE;
+-	hrtimer_setup(&s->timer, kwsnd_tick, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
++	hrtimer_init(&s->timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
++	s->timer.function = kwsnd_tick;
+ 	runtime->hw = kwsnd_hw;
+ 	/* These return 1 when they narrowed the range. */
+ 	err = snd_pcm_hw_constraint_integer(runtime, SNDRV_PCM_HW_PARAM_PERIODS);
+@@ -515,19 +516,19 @@ static int __init kwsnd_init(void)
+ 	err = snd_card_new(NULL, -1, "kwsnd", THIS_MODULE, 0, &card);
+ 	if (err)
+ 		return err;
+-	strscpy(card->driver, "kwsnd");
+-	strscpy(card->shortname, "unkernel audio");
++	strscpy(card->driver, "kwsnd", sizeof(card->driver));
++	strscpy(card->shortname, "unkernel audio", sizeof(card->shortname));
+ 	/* Programs may pick any rate; this is the one the host plays natively. */
+ 	if (pref)
+ 		snprintf(card->longname, sizeof(card->longname),
+ 			 "unkernel host audio, %ld Hz preferred", pref);
+ 	else
+-		strscpy(card->longname, "unkernel host audio");
++		strscpy(card->longname, "unkernel host audio", sizeof(card->longname));
+ 
+ 	err = snd_pcm_new(card, "kwsnd", 0, 1, capture, &pcm);
+ 	if (err)
+ 		goto err_free;
+-	strscpy(pcm->name, "unkernel host audio");
++	strscpy(pcm->name, "unkernel host audio", sizeof(pcm->name));
+ 	snd_pcm_set_ops(pcm, SNDRV_PCM_STREAM_PLAYBACK, &kwsnd_ops);
+ 	if (capture)
+ 		snd_pcm_set_ops(pcm, SNDRV_PCM_STREAM_CAPTURE, &kwsnd_ops);

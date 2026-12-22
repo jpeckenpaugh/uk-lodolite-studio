@@ -99,19 +99,19 @@ diff --git a/sound/drivers/Makefile b/sound/drivers/Makefile
 @@ -5,6 +5,7 @@
  #
  
- snd-dummy-y := dummy.o
-+snd-kwsnd-y := kwsnd.o
- snd-aloop-y := aloop.o
- snd-mtpav-y := mtpav.o
- snd-mts64-y := mts64.o
-@@ -16,6 +17,7 @@ snd-virmidi-y := virmidi.o
+ snd-dummy-objs := dummy.o
++snd-kwsnd-objs := kwsnd.o
+ snd-aloop-objs := aloop.o
+ snd-mtpav-objs := mtpav.o
+ snd-mts64-objs := mts64.o
+@@ -14,6 +15,7 @@ snd-virmidi-objs := virmidi.o
  
  # Toplevel Module Dependency
  obj-$(CONFIG_SND_DUMMY) += snd-dummy.o
 +obj-$(CONFIG_SND_KWSND) += snd-kwsnd.o
  obj-$(CONFIG_SND_ALOOP) += snd-aloop.o
  obj-$(CONFIG_SND_VIRMIDI) += snd-virmidi.o
- obj-$(CONFIG_SND_PCMTEST) += snd-pcmtest.o
+ obj-$(CONFIG_SND_SERIAL_U16550) += snd-serial-u16550.o
 diff --git a/sound/drivers/kwsnd.c b/sound/drivers/kwsnd.c
 new file mode 100644
 --- /dev/null

@@ -31,5 +31,5 @@ diff --git a/drivers/gpu/drm/bridge/Kconfig b/drivers/gpu/drm/bridge/Kconfig
 +	  it; a kernel whose only displays are virtual (no panels) can
 +	  leave it and the panel framework out.
  
- config DRM_AUX_BRIDGE
- 	tristate
+ menu "Display Interface Bridges"
+ 	depends on DRM && DRM_BRIDGE

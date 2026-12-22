@@ -1,0 +1,65 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: unkernel <unkernel@localhost>
+Date: Tue, 22 Dec 2026 05:42:23 -0500
+Subject: [PATCH] NOMERGE: kbuild: mk_elfconfig: emit ELFDATA for Wasm
+
+---
+ scripts/mod/mk_elfconfig.c | 43 +++++++++++++++++++-------------------
+ 1 file changed, 22 insertions(+), 21 deletions(-)
+
+diff --git a/scripts/mod/mk_elfconfig.c b/scripts/mod/mk_elfconfig.c
+--- a/scripts/mod/mk_elfconfig.c
++++ b/scripts/mod/mk_elfconfig.c
+@@ -17,30 +17,31 @@ main(int argc, char **argv)
+ 	if (memcmp(ei, "\x00" "asm", 4UL) == 0) {
+ 		/* Wasm (not ELF) - provide some emulation. */
+ 		printf("#define KERNEL_ELFCLASS ELFCLASS32\n");
++		printf("#define KERNEL_ELFDATA ELFDATA2LSB\n");
+ 	} else if (memcmp(ei, ELFMAG, SELFMAG) != 0) {
+ 		fprintf(stderr, "Error: not ELF, nor Wasm\n");
+ 		return 1;
+-	}
+-
+-	switch (ei[EI_CLASS]) {
+-	case ELFCLASS32:
+-		printf("#define KERNEL_ELFCLASS ELFCLASS32\n");
+-		break;
+-	case ELFCLASS64:
+-		printf("#define KERNEL_ELFCLASS ELFCLASS64\n");
+-		break;
+-	default:
+-		exit(1);
+-	}
+-	switch (ei[EI_DATA]) {
+-	case ELFDATA2LSB:
+-		printf("#define KERNEL_ELFDATA ELFDATA2LSB\n");
+-		break;
+-	case ELFDATA2MSB:
+-		printf("#define KERNEL_ELFDATA ELFDATA2MSB\n");
+-		break;
+-	default:
+-		exit(1);
++	} else {
++		switch (ei[EI_CLASS]) {
++		case ELFCLASS32:
++			printf("#define KERNEL_ELFCLASS ELFCLASS32\n");
++			break;
++		case ELFCLASS64:
++			printf("#define KERNEL_ELFCLASS ELFCLASS64\n");
++			break;
++		default:
++			exit(1);
++		}
++		switch (ei[EI_DATA]) {
++		case ELFDATA2LSB:
++			printf("#define KERNEL_ELFDATA ELFDATA2LSB\n");
++			break;
++		case ELFDATA2MSB:
++			printf("#define KERNEL_ELFDATA ELFDATA2MSB\n");
++			break;
++		default:
++			exit(1);
++		}
+ 	}
+ 
+ 	if (sizeof(unsigned long) == 4) {

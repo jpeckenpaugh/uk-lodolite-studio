@@ -14,7 +14,7 @@
 #   kernel/build.sh [toolchain|binaryen|kernel|smp|lower|datadisk|base|distro|stats|patches|all]  (default: all)
 #
 # `patches` exports the commits of the kernel tree ($KSRC, what it has
-# checked out) on $LINUX_BASE to kernel/patches/linux-3.18
+# checked out) on $LINUX_BASE to kernel/patches/<series> (linux-3.18 for 3.18)
 # (kernel/tools/export-patches.sh).
 #
 # `all` is idempotent: finished steps are skipped or rebuilt incrementally.
@@ -51,7 +51,7 @@
 # Everything large lives under vendor/ (gitignored):
 #   vendor/src/llvm22               llvm-project llvmorg-22.1.8 (sparse: llvm, lld)
 #   vendor/build/lld22              wasm-ld with kernel/patches/llvm applied
-#   vendor/src/linux-wasm-kernel    Linux at $LINUX_BASE (kernel.org) + kernel/patches/linux-3.18
+#   vendor/src/linux-wasm-kernel    Linux at $LINUX_BASE (kernel.org) + kernel/patches/<series>
 #                                   (branch kw-arm64-user)
 #   vendor/build/kernel             UP kernel build output (vmlinux = the wasm64 module,
 #                                   vmlinux32.wasm = the same lowered to a 32-bit memory/table,
@@ -111,16 +111,28 @@ jobs="${JOBS:-$(nproc)}"
 what="${1:-all}"
 use_real_host_tools
 
-# Kernel base: Linux v6.18.70 (longterm) from kernel.org, fetched by exact
-# commit (shallow). The l6 backport series targets 6.18.70; the 7.3.8 base was
-# 5c986616994475d0e5f56f22dfddd2fadcd2c07b.
-# l3/arch: Linux 3.18.140 backport. 3.18.140 is the final 3.18 LTS tarball;
-# the baseline commit below is the git commit of the local tarball tree
-# (/tmp/linux-src/linux-3.18.140.tar.xz). Override LINUX_BASE with the
-# canonical kernel.org stable commit when a fresh tree is fetched, or pass
-# KSRC=<existing 3.18.140 git tree>.
+# Kernel series: 5.15.227 is the default (origin/main); KERNEL_SERIES=3.18
+# selects the Linux 3.18.140 backport (patches/linux-3.18). A fresh tree is
+# fetched from kernel.org by exact commit (shallow); KSRC may point at an
+# existing tree of the same series.
+KERNEL_SERIES="${KERNEL_SERIES:-5.15}"
 LINUX_REPO="${LINUX_REPO:-https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git}"
-LINUX_BASE="${LINUX_BASE:-d212db1ffd40f5cadcde6910e0271bcbb45d221f}"
+case "$KERNEL_SERIES" in
+5.15)
+	LINUX_BASE="${LINUX_BASE:-9bdc23a21e3dd189f7352bc41f3c7f225a21ec07}"
+	patches_name=linux
+	;;
+3.18)
+	# 3.18.140 is the final 3.18 LTS tarball; this is the commit of that
+	# tree (override LINUX_BASE with kernel.org's commit for a fresh fetch).
+	LINUX_BASE="${LINUX_BASE:-d212db1ffd40f5cadcde6910e0271bcbb45d221f}"
+	patches_name=linux-3.18
+	;;
+*)
+	echo "kernel/build.sh: unknown KERNEL_SERIES '$KERNEL_SERIES' (5.15 or 3.18)" >&2
+	exit 2
+	;;
+esac
 LLVM_REPO=https://github.com/llvm/llvm-project.git
 LLVM_TAG=llvmorg-22.1.8
 LLVM_COMMIT=ca7933e47d3a3451d81e72ac174dcb5aa28b59d1
@@ -224,17 +236,17 @@ prepare_kernel_tree() {
 	fi
 	if ! git -C "$ksrc" rev-parse -q --verify kw-arm64-user >/dev/null; then
 		git -C "$ksrc" checkout -q --detach "$LINUX_BASE"
-		git_am "$ksrc" $(sed "s|^|$root/kernel/patches/linux-3.18/|" "$root/kernel/patches/linux-3.18/series")
+		git_am "$ksrc" $(sed "s|^|$root/kernel/patches/$patches_name/|" "$root/kernel/patches/$patches_name/series")
 		git -C "$ksrc" checkout -q -b kw-arm64-user
 	fi
 	# An existing branch is never re-applied: say so when what is checked
 	# out (kw-arm64-user, or the branch of a KSRC worktree) no longer
 	# matches the series (an older series, or commits not yet exported).
 	local npatch ncommit
-	npatch=$(wc -l <"$root/kernel/patches/linux-3.18/series")
+	npatch=$(wc -l <"$root/kernel/patches/$patches_name/series")
 	ncommit=$(git -C "$ksrc" rev-list --count "$LINUX_BASE..HEAD" 2>/dev/null || echo "?")
 	if [ "$npatch" != "$ncommit" ]; then
-		echo "warning: $ksrc has $ncommit commits on $LINUX_BASE, kernel/patches/linux-3.18 has $npatch patches;" >&2
+		echo "warning: $ksrc has $ncommit commits on $LINUX_BASE, kernel/patches/$patches_name has $npatch patches;" >&2
 		echo "  export your commits (kernel/build.sh patches), or rename the branch (git -C $ksrc branch -m kw-arm64-user old) to re-apply the series" >&2
 	fi
 	# The emulator contract (include/kw_emu.h) is the source of truth; the
@@ -370,17 +382,24 @@ build_kernel() {
 	prepare_kernel_tree
 	kernel_stamps
 	kwemu="$(kwemu_obj "$variant")" || exit 1
-	# 3.18 kbuild has no LLVM=1 support: pass the toolchain wrappers and the
-	# host compiler explicitly. The fake-llvm wrapper finds the real tools
-	# through REAL_LLVM; LDFLAGS=-mwasm64 reaches subdir built-in.o links.
-	local ff="$root/kernel/tools/fake-llvm" tc="$toolchain"
-	export REAL_LLVM="$tc"
-	local make_cmd=(make -C "$ksrc" O="$out" ARCH=wasm
-		CC="$ff/clang" LD="$ff/ld.lld" AR="$ff/llvm-ar" NM="$ff/llvm-nm"
-		OBJCOPY="$ff/llvm-objcopy" OBJDUMP="$ff/llvm-objdump"
-		STRIP="$ff/llvm-strip"
-		HOSTCC=gcc HOSTCFLAGS="-fcommon -Wall" LDFLAGS=-mwasm64
-		KWEMU="$kwemu")
+	local make_cmd
+	if [ "$KERNEL_SERIES" = 3.18 ]; then
+		# 3.18 kbuild has no LLVM=1 support: pass the toolchain wrappers and
+		# the host compiler explicitly. The fake-llvm wrapper finds the real
+		# tools through REAL_LLVM; LDFLAGS=-mwasm64 reaches subdir built-in.o links.
+		local ff="$root/kernel/tools/fake-llvm"
+		export REAL_LLVM="$toolchain"
+		make_cmd=(make -C "$ksrc" O="$out" ARCH=wasm
+			CC="$ff/clang" LD="$ff/ld.lld" AR="$ff/llvm-ar" NM="$ff/llvm-nm"
+			OBJCOPY="$ff/llvm-objcopy" OBJDUMP="$ff/llvm-objdump"
+			STRIP="$ff/llvm-strip"
+			HOSTCC=gcc HOSTCFLAGS="-fcommon -Wall" LDFLAGS=-mwasm64
+			KWEMU="$kwemu")
+	else
+		make_cmd=(make -C "$ksrc" O="$out" ARCH=wasm
+			LLVM="$root/kernel/tools/fake-llvm/" REAL_LLVM="$toolchain/"
+			CROSS_COMPILE=wasm64-unknown-unknown- HOSTCC=gcc KWEMU="$kwemu")
+	fi
 	# The wrapper (python3) and Kbuild find clang/wasm-ld through REAL_LLVM.
 	mkdir -p "$out"
 	# (Re)configure when there is no .config or a fragment changed since, and
@@ -390,16 +409,19 @@ build_kernel() {
 		[ "$ksrc/arch/wasm/configs/$f" -nt "$out/.config" ] && stale=1
 	done
 	if [ -n "$stale" ]; then
-		"${make_cmd[@]}" "${frags[0]}"
-		if [ ${#frags[@]} -gt 1 ]; then
-			# 3.18 kbuild does not merge extra config fragments itself.
-			local mf=()
-			for f in "${frags[@]:1}"; do mf+=("$ksrc/arch/wasm/configs/$f"); done
-			(cd "$ksrc" && ARCH=wasm scripts/kconfig/merge_config.sh -m -O "$out" "$out/.config" "${mf[@]}") || exit 1
-			"${make_cmd[@]}" olddefconfig
+		if [ "$KERNEL_SERIES" = 3.18 ]; then
+			"${make_cmd[@]}" "${frags[0]}"
+			if [ ${#frags[@]} -gt 1 ]; then
+				# 3.18 kbuild does not merge extra config fragments itself.
+				local mf=()
+				for f in "${frags[@]:1}"; do mf+=("$ksrc/arch/wasm/configs/$f"); done
+				(cd "$ksrc" && ARCH=wasm scripts/kconfig/merge_config.sh -m -O "$out" "$out/.config" "${mf[@]}") || exit 1
+				"${make_cmd[@]}" olddefconfig
+			fi
+		else
+			"${make_cmd[@]}" "${frags[@]}"
 		fi
-		# Partial series during the 6.18 backport do not have every driver
-		# option of kw_defconfig yet; KW_SKIP_CHECK_CONFIG=1 skips the check.
+		# KW_SKIP_CHECK_CONFIG=1 skips the option check while porting.
 		if [ "${KW_SKIP_CHECK_CONFIG:-0}" != 1 ]; then
 			check_config "$out" "${frags[@]}" || exit 1
 		fi
@@ -462,9 +484,11 @@ lower_kernel() {
 		fi
 		return 1
 	fi
-	# 3.18's wasm-ld can emit a name section whose function-name count
-	# disagrees with its entries; wasm-opt refuses that module.
-	python3 "$root/kernel/tools/fix-wasm-name-count.py" "$k/vmlinux"
+	if [ "$KERNEL_SERIES" = 3.18 ]; then
+		# 3.18's wasm-ld can emit a name section whose function-name count
+		# disagrees with its entries; wasm-opt refuses that module.
+		python3 "$root/kernel/tools/fix-wasm-name-count.py" "$k/vmlinux"
+	fi
 	# -g keeps the name section (function names in traps and stack dumps).
 	# In current Binaryen --table64-lowering is an alias of --memory64-lowering
 	# (which lowers both); giving both is harmless (identical output) and also
@@ -594,7 +618,7 @@ refresh_index() {
 }
 
 case "$what" in
-patches) "$root/kernel/tools/export-patches.sh" "$ksrc" "$LINUX_BASE..HEAD" "$root/kernel/patches/linux-3.18" ;;
+patches) "$root/kernel/tools/export-patches.sh" "$ksrc" "$LINUX_BASE..HEAD" "$root/kernel/patches/$patches_name" ;;
 toolchain) build_toolchain ;;
 binaryen) fetch_binaryen ;;
 kernel) build_kernel up; refresh_bundle ;;

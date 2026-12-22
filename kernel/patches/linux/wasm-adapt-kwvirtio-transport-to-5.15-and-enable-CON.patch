@@ -1,0 +1,94 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: unkernel <unkernel@localhost>
+Date: Tue, 22 Dec 2026 07:11:42 -0500
+Subject: [PATCH] wasm: adapt kwvirtio transport to 5.15 and enable
+ CONFIG_KWVIRTIO
+
+---
+ arch/wasm/configs/kw_defconfig |  2 +-
+ drivers/virtio/kwvirtio.c      | 23 +++++++++--------------
+ 2 files changed, 10 insertions(+), 15 deletions(-)
+
+diff --git a/arch/wasm/configs/kw_defconfig b/arch/wasm/configs/kw_defconfig
+--- a/arch/wasm/configs/kw_defconfig
++++ b/arch/wasm/configs/kw_defconfig
+@@ -195,7 +195,7 @@ CONFIG_USB_SERIAL_PL2303=y
+ # kwvirtio: virtio devices of the host (only virtio-gpu so far), when it
+ # offers them; no other virtio transport or device driver
+ CONFIG_VIRTIO_MENU=y
+-# CONFIG_KWVIRTIO is not set
++CONFIG_KWVIRTIO=y
+ # CONFIG_VIRTIO_BALLOON is not set
+ # CONFIG_VIRTIO_INPUT is not set
+ # CONFIG_VIRTIO_MMIO is not set
+diff --git a/drivers/virtio/kwvirtio.c b/drivers/virtio/kwvirtio.c
+--- a/drivers/virtio/kwvirtio.c
++++ b/drivers/virtio/kwvirtio.c
+@@ -279,7 +279,9 @@ static irqreturn_t kwvirtio_interrupt(int irq, void *opaque)
+ 		ret = IRQ_HANDLED;
+ 	}
+ 	if (likely(status & KWVIRTIO_INT_VRING)) {
+-		virtio_device_for_each_vq(&kd->vdev, vq)
++		struct virtio_device *vdev = &kd->vdev;
++
++		virtio_device_for_each_vq(vdev, vq)
+ 			ret |= vring_interrupt(irq, vq);
+ 	}
+ 	return ret;
+@@ -305,11 +307,6 @@ static void kwvirtio_del_vqs(struct virtio_device *vdev)
+ 	free_irq(WASM_IRQ_VIRTIO, to_kwvirtio(vdev));
+ }
+ 
+-static void kwvirtio_synchronize_cbs(struct virtio_device *vdev)
+-{
+-	synchronize_irq(WASM_IRQ_VIRTIO);
+-}
+-
+ static struct virtqueue *kwvirtio_setup_vq(struct virtio_device *vdev, unsigned int index,
+ 					   void (*callback)(struct virtqueue *vq),
+ 					   const char *name, bool ctx)
+@@ -327,7 +324,6 @@ static struct virtqueue *kwvirtio_setup_vq(struct virtio_device *vdev, unsigned
+ 				    true, true, ctx, kwvirtio_notify, callback, name);
+ 	if (!vq)
+ 		return ERR_PTR(-ENOMEM);
+-	vq->num_max = num;
+ 
+ 	c = (struct kwvirtio_call){
+ 		.op = KWV_QUEUE_SET, .dev = kd->index,
+@@ -346,7 +342,9 @@ static struct virtqueue *kwvirtio_setup_vq(struct virtio_device *vdev, unsigned
+ 
+ static int kwvirtio_find_vqs(struct virtio_device *vdev, unsigned int nvqs,
+ 			     struct virtqueue *vqs[],
+-			     struct virtqueue_info vqs_info[],
++			     vq_callback_t *callbacks[],
++			     const char * const names[],
++			     const bool *ctx,
+ 			     struct irq_affinity *desc)
+ {
+ 	int i, err, queue_idx = 0;
+@@ -357,14 +355,12 @@ static int kwvirtio_find_vqs(struct virtio_device *vdev, unsigned int nvqs,
+ 		return err;
+ 
+ 	for (i = 0; i < nvqs; ++i) {
+-		struct virtqueue_info *vqi = &vqs_info[i];
+-
+-		if (!vqi->name) {
++		if (!names[i]) {
+ 			vqs[i] = NULL;
+ 			continue;
+ 		}
+-		vqs[i] = kwvirtio_setup_vq(vdev, queue_idx++, vqi->callback,
+-					   vqi->name, vqi->ctx);
++		vqs[i] = kwvirtio_setup_vq(vdev, queue_idx++, callbacks[i],
++					   names[i], ctx ? ctx[i] : false);
+ 		if (IS_ERR(vqs[i])) {
+ 			kwvirtio_del_vqs(vdev);
+ 			return PTR_ERR(vqs[i]);
+@@ -386,7 +382,6 @@ static const struct virtio_config_ops kwvirtio_config_ops = {
+ 	.reset			= kwvirtio_reset,
+ 	.find_vqs		= kwvirtio_find_vqs,
+ 	.del_vqs		= kwvirtio_del_vqs,
+-	.synchronize_cbs	= kwvirtio_synchronize_cbs,
+ 	.get_features		= kwvirtio_get_features,
+ 	.finalize_features	= kwvirtio_finalize_features,
+ 	.bus_name		= kwvirtio_bus_name,

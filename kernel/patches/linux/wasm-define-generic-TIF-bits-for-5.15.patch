@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: unkernel <unkernel@localhost>
+Date: Tue, 22 Dec 2026 05:43:27 -0500
+Subject: [PATCH] wasm: define generic TIF bits for 5.15
+
+---
+ arch/wasm/include/asm/thread_info.h | 18 +++++++++++++++++-
+ 1 file changed, 17 insertions(+), 1 deletion(-)
+
+diff --git a/arch/wasm/include/asm/thread_info.h b/arch/wasm/include/asm/thread_info.h
+--- a/arch/wasm/include/asm/thread_info.h
++++ b/arch/wasm/include/asm/thread_info.h
+@@ -36,7 +36,23 @@ void arch_setup_new_exec(void);
+ 
+ #endif /* !__ASSEMBLER__ */
+ 
+-#include <asm-generic/thread_info_tif.h>
++/* Generic TIF bits (asm-generic/thread_info_tif.h did not exist in 5.15). */
++#define TIF_NOTIFY_RESUME	0
++#define TIF_SIGPENDING		1
++#define TIF_NOTIFY_SIGNAL	2
++#define TIF_MEMDIE		3
++#define TIF_NEED_RESCHED	4
++#define TIF_USER_RETURN_NOTIFY	7
++#define TIF_UPROBE		8
++#define TIF_PATCH_PENDING	9
++#define _TIF_NOTIFY_RESUME	(1 << TIF_NOTIFY_RESUME)
++#define _TIF_SIGPENDING		(1 << TIF_SIGPENDING)
++#define _TIF_NOTIFY_SIGNAL	(1 << TIF_NOTIFY_SIGNAL)
++#define _TIF_MEMDIE		(1 << TIF_MEMDIE)
++#define _TIF_NEED_RESCHED	(1 << TIF_NEED_RESCHED)
++#define _TIF_USER_RETURN_NOTIFY	(1 << TIF_USER_RETURN_NOTIFY)
++#define _TIF_UPROBE		(1 << TIF_UPROBE)
++#define _TIF_PATCH_PENDING	(1 << TIF_PATCH_PENDING)
+ 
+ /* Architecture specific bits (16-31): */
+ #define TIF_NEVER_RUN		16	/* was never run by the scheduler */

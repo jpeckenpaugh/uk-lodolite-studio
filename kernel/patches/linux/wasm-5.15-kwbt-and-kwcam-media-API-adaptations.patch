@@ -1,0 +1,99 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: unkernel <unkernel@localhost>
+Date: Tue, 22 Dec 2026 06:00:45 -0500
+Subject: [PATCH] wasm: 5.15 kwbt and kwcam media API adaptations
+
+---
+ drivers/bluetooth/kwbt.c       | 10 +++++-----
+ drivers/media/platform/kwcam.c |  5 ++---
+ include/net/bluetooth/hci.h    |  1 +
+ 3 files changed, 8 insertions(+), 8 deletions(-)
+
+diff --git a/drivers/bluetooth/kwbt.c b/drivers/bluetooth/kwbt.c
+--- a/drivers/bluetooth/kwbt.c
++++ b/drivers/bluetooth/kwbt.c
+@@ -186,7 +186,7 @@ static bool kwbt_rx(void)
+ 		skb = bt_skb_alloc(len, GFP_ATOMIC);
+ 		if (!skb) {
+ 			/* The host keeps it; try again a little later. */
+-			mod_delayed_work_on(KWBT_CPU, system_percpu_wq, &kwbt_rx_work,
++			mod_delayed_work_on(KWBT_CPU, system_wq, &kwbt_rx_work,
+ 					    msecs_to_jiffies(10));
+ 			return false;
+ 		}
+@@ -213,7 +213,7 @@ static bool kwbt_rx(void)
+ 		}
+ 	}
+ 	/* More may be waiting: let others run first. */
+-	mod_delayed_work_on(KWBT_CPU, system_percpu_wq, &kwbt_rx_work, 0);
++	mod_delayed_work_on(KWBT_CPU, system_wq, &kwbt_rx_work, 0);
+ 	return false;
+ }
+ 
+@@ -240,7 +240,7 @@ static void kwbt_service(bool irq)
+ 	kwbt_tx();
+ 	spin_unlock_irqrestore(&kwbt_lock, flags);
+ 	if (change)
+-		queue_work_on(KWBT_CPU, system_percpu_wq, &kwbt_attach_work);
++		queue_work_on(KWBT_CPU, system_wq, &kwbt_attach_work);
+ }
+ 
+ static irqreturn_t kwbt_irq(int irq, void *dev_id)
+@@ -461,7 +461,7 @@ static int kwbt_restored(struct notifier_block *nb, unsigned long action, void *
+ 	kwbt_tx_full = false;
+ 	skb_queue_purge(&kwbt_txq);
+ 	spin_unlock_irqrestore(&kwbt_lock, flags);
+-	queue_work_on(KWBT_CPU, system_percpu_wq, &kwbt_attach_work);
++	queue_work_on(KWBT_CPU, system_wq, &kwbt_attach_work);
+ 	return NOTIFY_OK;
+ }
+ 
+@@ -494,7 +494,7 @@ static int __init kwbt_init(void)
+ 	kw_park_register_restore_notifier(&kwbt_restore_nb);
+ 	pr_info("kwbt: host Bluetooth\n");
+ 	/* A controller attached at boot. */
+-	queue_work_on(KWBT_CPU, system_percpu_wq, &kwbt_attach_work);
++	queue_work_on(KWBT_CPU, system_wq, &kwbt_attach_work);
+ 	return 0;
+ }
+ /* After the Bluetooth core (subsys_initcall) and its sockets. */
+diff --git a/drivers/media/platform/kwcam.c b/drivers/media/platform/kwcam.c
+--- a/drivers/media/platform/kwcam.c
++++ b/drivers/media/platform/kwcam.c
+@@ -530,7 +530,7 @@ static int kwcam_queue_setup(struct vb2_queue *q, unsigned int *nbuffers,
+ 			     struct device *alloc_devs[])
+ {
+ 	struct kwcam *cam = vb2_get_drv_priv(q);
+-	unsigned int have = vb2_get_num_buffers(q);
++	unsigned int have = q->num_buffers;
+ 
+ 	/* vb2 needs max_num_buffers >= VB2_MAX_FRAME, so the limit is here. */
+ 	if (have >= KWCAM_MAX_BUFFERS)
+@@ -841,7 +841,7 @@ static long kwcam_default(struct file *file, void *fh, bool valid_prio, unsigned
+ 	dbuf = dma_buf_get(fr->fd);
+ 	if (IS_ERR(dbuf))
+ 		return PTR_ERR(dbuf);
+-	for (i = 0; dbuf->ops == &kwcam_dmabuf_ops && i < cam->queue.max_num_buffers; i++) {
++	for (i = 0; dbuf->ops == &kwcam_dmabuf_ops && i < cam->queue.num_buffers; i++) {
+ 		struct vb2_buffer *vb = vb2_get_buffer(&cam->queue, i);
+ 		struct kwcam_buffer *buf;
+ 
+@@ -987,7 +987,6 @@ static int __init kwcam_init(void)
+ 			     V4L2_BUF_FLAG_TSTAMP_SRC_EOF;
+ 	q->lock = &cam->lock;
+ 	/* REQBUFS gives two at least; CREATE_BUFS gives what it asks for. */
+-	q->min_reqbufs_allocation = 2;
+ 	err = vb2_queue_init(q);
+ 	if (err)
+ 		goto err_v4l2;
+diff --git a/include/net/bluetooth/hci.h b/include/net/bluetooth/hci.h
+--- a/include/net/bluetooth/hci.h
++++ b/include/net/bluetooth/hci.h
+@@ -69,6 +69,7 @@
+ #define HCI_I2C		8
+ #define HCI_SMD		9
+ #define HCI_VIRTIO	10
++#define HCI_IPC		11
+ 
+ /* HCI controller types */
+ #define HCI_PRIMARY	0x00

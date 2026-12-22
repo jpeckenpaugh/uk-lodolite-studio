@@ -1,0 +1,25 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: unkernel <unkernel@localhost>
+Date: Tue, 22 Dec 2026 05:42:53 -0500
+Subject: [PATCH] wasm: define page constants in asm/page.h for 5.15
+
+---
+ arch/wasm/include/asm/page.h | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/arch/wasm/include/asm/page.h b/arch/wasm/include/asm/page.h
+--- a/arch/wasm/include/asm/page.h
++++ b/arch/wasm/include/asm/page.h
+@@ -3,8 +3,10 @@
+ #ifndef _ASM_WASM_PAGE_H
+ #define _ASM_WASM_PAGE_H
+ 
+-/* PAGE_SHIFT, PAGE_SIZE, ... derived from CONFIG_PAGE_SHIFT. */
+-#include <vdso/page.h>
++/* PAGE_SHIFT determines the page size (no vdso/page.h in 5.15). */
++#define PAGE_SHIFT		12
++#define PAGE_SIZE		(1UL << PAGE_SHIFT)
++#define PAGE_MASK		(~(PAGE_SIZE-1))
+ 
+ #include <asm/setup.h>
+ 

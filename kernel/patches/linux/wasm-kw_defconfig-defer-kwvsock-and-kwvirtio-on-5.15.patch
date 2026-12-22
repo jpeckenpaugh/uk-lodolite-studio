@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: unkernel <unkernel@localhost>
+Date: Tue, 22 Dec 2026 05:55:56 -0500
+Subject: [PATCH] wasm: kw_defconfig: defer kwvsock and kwvirtio on 5.15
+
+---
+ arch/wasm/configs/kw_defconfig | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/arch/wasm/configs/kw_defconfig b/arch/wasm/configs/kw_defconfig
+--- a/arch/wasm/configs/kw_defconfig
++++ b/arch/wasm/configs/kw_defconfig
+@@ -99,7 +99,7 @@ CONFIG_NETLINK_DIAG=y
+ CONFIG_VSOCKETS=y
+ CONFIG_VSOCKETS_DIAG=y
+ # CONFIG_VSOCKETS_LOOPBACK is not set
+-CONFIG_KWVSOCK=y
++# CONFIG_KWVSOCK is not set
+ # Bluetooth: hci0 while the host has a controller attached (kwbt); the
+ # core with LE and BR/EDR, no RFCOMM, BNEP, HIDP or vendor drivers
+ CONFIG_BT=y
+@@ -194,7 +194,7 @@ CONFIG_USB_SERIAL_PL2303=y
+ # kwvirtio: virtio devices of the host (only virtio-gpu so far), when it
+ # offers them; no other virtio transport or device driver
+ CONFIG_VIRTIO_MENU=y
+-CONFIG_KWVIRTIO=y
++# CONFIG_KWVIRTIO is not set
+ # CONFIG_VIRTIO_BALLOON is not set
+ # CONFIG_VIRTIO_INPUT is not set
+ # CONFIG_VIRTIO_MMIO is not set

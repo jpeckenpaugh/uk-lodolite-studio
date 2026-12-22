@@ -19,15 +19,15 @@ has not run when an idle CPU's balance pulls it.
 diff --git a/kernel/sched/fair.c b/kernel/sched/fair.c
 --- a/kernel/sched/fair.c
 +++ b/kernel/sched/fair.c
-@@ -43,6 +43,7 @@
- #include <linux/interrupt.h>
- #include <linux/memory-tiers.h>
- #include <linux/mempolicy.h>
+@@ -20,6 +20,7 @@
+  *  Adaptive scheduling granularity, math enhancements by Peter Zijlstra
+  *  Copyright (C) 2007 Red Hat, Inc., Peter Zijlstra
+  */
 +#include <linux/moduleparam.h>
- #include <linux/mutex_api.h>
- #include <linux/profile.h>
- #include <linux/psi.h>
-@@ -8725,6 +8726,35 @@ static int find_energy_efficient_cpu(struct task_struct *p, int prev_cpu)
+ #include "sched.h"
+ 
+ /*
+@@ -7140,6 +7141,35 @@ static int find_energy_efficient_cpu(struct task_struct *p, int prev_cpu)
  	return target;
  }
  
@@ -63,7 +63,7 @@ diff --git a/kernel/sched/fair.c b/kernel/sched/fair.c
  /*
   * select_task_rq_fair: Select target runqueue for the waking task in domains
   * that have the relevant SD flag set. In practice, this is SD_BALANCE_WAKE,
-@@ -8750,6 +8780,10 @@ select_task_rq_fair(struct task_struct *p, int prev_cpu, int wake_flags)
+@@ -7165,6 +7195,10 @@ select_task_rq_fair(struct task_struct *p, int prev_cpu, int wake_flags)
  	 * required for stable ->cpus_allowed
  	 */
  	lockdep_assert_held(&p->pi_lock);

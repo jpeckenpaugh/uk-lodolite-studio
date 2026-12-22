@@ -27,15 +27,15 @@ which moves it there and starts it again in kthread_exit(fn(arg)).
 
 Without ARCH_TASKS_STAY_ON_CPU the marks are empty.
 ---
- include/linux/kthread.h | 30 +++++++++++++++++++++
- kernel/kthread.c        | 58 ++++++++++++++++++++++++++++++++++++-----
- kernel/workqueue.c      | 24 +++++++++++++++++
- 3 files changed, 105 insertions(+), 7 deletions(-)
+ include/linux/kthread.h | 32 ++++++++++++++++++++++++++++
+ kernel/kthread.c        | 46 +++++++++++++++++++++++++++++++++++++----
+ kernel/workqueue.c      | 24 +++++++++++++++++++++
+ 3 files changed, 98 insertions(+), 4 deletions(-)
 
 diff --git a/include/linux/kthread.h b/include/linux/kthread.h
 --- a/include/linux/kthread.h
 +++ b/include/linux/kthread.h
-@@ -7,6 +7,36 @@
+@@ -7,6 +7,38 @@
  
  struct mm_struct;
  
@@ -69,13 +69,15 @@ diff --git a/include/linux/kthread.h b/include/linux/kthread.h
 +}
 +#endif
 +
- /* opaque kthread data */
- struct kthread;
- 
++/* opaque kthread data */
++struct kthread;
+ __printf(4, 5)
+ struct task_struct *kthread_create_on_node(int (*threadfn)(void *data),
+ 					   void *data,
 diff --git a/kernel/kthread.c b/kernel/kthread.c
 --- a/kernel/kthread.c
 +++ b/kernel/kthread.c
-@@ -257,7 +257,15 @@ void *kthread_probe_data(struct task_struct *task)
+@@ -234,7 +234,15 @@ void *kthread_probe_data(struct task_struct *task)
  	return data;
  }
  
@@ -92,7 +94,7 @@ diff --git a/kernel/kthread.c b/kernel/kthread.c
  {
  	for (;;) {
  		/*
-@@ -280,12 +288,26 @@ static void __kthread_parkme(struct kthread *self)
+@@ -257,12 +265,26 @@ static void __kthread_parkme(struct kthread *self)
  		 */
  		preempt_disable();
  		complete(&self->parked);
@@ -119,15 +121,15 @@ diff --git a/kernel/kthread.c b/kernel/kthread.c
  void kthread_parkme(void)
  {
  	__kthread_parkme(to_kthread(current));
-@@ -387,7 +409,6 @@ static int kthread(void *_create)
+@@ -292,7 +314,6 @@ static int kthread(void *_create)
  	void *data = create->data;
  	struct completion *done;
  	struct kthread *self;
 -	int ret;
  
+ 	set_kthread_struct(current);
  	self = to_kthread(current);
- 
-@@ -418,19 +439,42 @@ static int kthread(void *_create)
+@@ -325,14 +346,31 @@ static int kthread(void *_create)
  	 */
  	preempt_disable();
  	complete(done);
@@ -137,12 +139,9 @@ diff --git a/kernel/kthread.c b/kernel/kthread.c
 +	arch_kthread_restart_cancel();
  	preempt_enable();
  
--	self->started = 1;
 +	return kthread_start(NULL);
 +}
- 
--	if (!(current->flags & PF_NO_SETAFFINITY) && !self->preferred_affinity)
--		kthread_affine_node();
++
 +/*
 + * The rest of kthread() after the first wakeup; it needs only current. An
 + * arch whose tasks stay on their CPU (ARCH_TASKS_STAY_ON_CPU) may enter it
@@ -154,17 +153,6 @@ diff --git a/kernel/kthread.c b/kernel/kthread.c
 +	struct kthread *self = to_kthread(current);
 +	int ret;
 +
-+	if (!self->started) {
-+		self->started = 1;
-+
-+		/*
-+		 * Apply default node affinity if no call to kthread_bind[_mask]() nor
-+		 * kthread_affine_preferred() was issued before the first wake-up.
-+		 */
-+		if (!(current->flags & PF_NO_SETAFFINITY) && !self->preferred_affinity)
-+			kthread_affine_node();
-+	}
- 
  	ret = -EINTR;
  	if (!test_bit(KTHREAD_SHOULD_STOP, &self->flags)) {
  		cgroup_kthread_ready();
@@ -178,7 +166,7 @@ diff --git a/kernel/kthread.c b/kernel/kthread.c
 diff --git a/kernel/workqueue.c b/kernel/workqueue.c
 --- a/kernel/workqueue.c
 +++ b/kernel/workqueue.c
-@@ -3503,7 +3503,14 @@ static int worker_thread(void *__worker)
+@@ -2478,7 +2478,14 @@ static int worker_thread(void *__worker)
  	worker_enter_idle(worker);
  	__set_current_state(TASK_IDLE);
  	raw_spin_unlock_irq(&pool->lock);
@@ -193,7 +181,7 @@ diff --git a/kernel/workqueue.c b/kernel/workqueue.c
  	goto woke_up;
  }
  
-@@ -3596,6 +3603,23 @@ static int rescuer_thread(void *__rescuer)
+@@ -2544,6 +2551,23 @@ static int rescuer_thread(void *__rescuer)
  		__set_current_state(TASK_RUNNING);
  		list_del_init(&pwq->mayday_node);
  

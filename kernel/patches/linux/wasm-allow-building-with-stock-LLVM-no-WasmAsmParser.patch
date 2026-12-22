@@ -17,13 +17,13 @@ Signed-off-by: Pooya Parsa <pooya@pi0.io>
 diff --git a/include/linux/export.h b/include/linux/export.h
 --- a/include/linux/export.h
 +++ b/include/linux/export.h
-@@ -38,7 +38,8 @@
- 		__EXPORT_SYMBOL_REF(sym)	ASM_NL	\
- 	.previous
+@@ -111,7 +111,8 @@ struct kernel_symbol {
  
--#if defined(__DISABLE_EXPORTS)
+ #endif
+ 
+-#if !defined(CONFIG_MODULES) || defined(__DISABLE_EXPORTS)
 +/* Stock LLVM's WasmAsmParser lacks the "a" section flag and .previous. */
-+#if defined(__DISABLE_EXPORTS) || (defined(__wasm__) && !defined(CONFIG_MODULES))
++#if !defined(CONFIG_MODULES) || defined(__DISABLE_EXPORTS) || defined(__wasm__)
  
  /*
   * Allow symbol exports to be disabled completely so that C code may
