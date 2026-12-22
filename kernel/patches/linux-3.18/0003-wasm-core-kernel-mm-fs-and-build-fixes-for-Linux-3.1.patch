@@ -24,7 +24,7 @@ Subject: [PATCH] wasm: core kernel, mm, fs and build fixes for Linux 3.18
  include/linux/irq-entry-common.h      |  15 +
  include/linux/kbuild.h                |   6 +-
  include/linux/kernel.h                |   5 +
- include/linux/kthread.h               |  31 ++
+ include/linux/kthread.h               |  37 +++
  include/linux/kw_park.h               |  96 +++++++
  include/linux/minmax.h                |   5 +
  include/linux/mm.h                    |   7 +
@@ -48,7 +48,7 @@ Subject: [PATCH] wasm: core kernel, mm, fs and build fixes for Linux 3.18
  include/uapi/linux/kwcam.h            |  46 +++
  include/uapi/linux/kwshm.h            |  44 +++
  init/Kconfig                          |  24 ++
- kernel/kthread.c                      |  73 +++--
+ kernel/kthread.c                      |  79 ++++--
  kernel/panic.c                        |   3 +
  kernel/rcu/rcu.h                      |   8 +-
  kernel/rcu/tree.c                     |  37 ++-
@@ -59,7 +59,7 @@ Subject: [PATCH] wasm: core kernel, mm, fs and build fixes for Linux 3.18
  kernel/smp.c                          |   9 +
  kernel/smpboot.c                      |   2 +
  kernel/sys_ni.c                       |   1 -
- kernel/workqueue.c                    |   6 +
+ kernel/workqueue.c                    |  25 +-
  lib/string.c                          |  13 +
  mm/Kconfig                            |  13 +-
  mm/Makefile                           |  10 +-
@@ -71,7 +71,7 @@ Subject: [PATCH] wasm: core kernel, mm, fs and build fixes for Linux 3.18
  scripts/mod/Makefile                  |   4 +-
  scripts/mod/mk_elfconfig.c            |   9 +-
  usr/initramfs_data.S                  |  13 +
- 67 files changed, 1461 insertions(+), 115 deletions(-)
+ 67 files changed, 1491 insertions(+), 116 deletions(-)
  create mode 100644 include/asm-generic/panic.h
  create mode 100644 include/asm-generic/seccomp.h
  create mode 100644 include/asm-generic/thread_info_tif.h
@@ -578,7 +578,7 @@ diff --git a/include/linux/kernel.h b/include/linux/kernel.h
 diff --git a/include/linux/kthread.h b/include/linux/kthread.h
 --- a/include/linux/kthread.h
 +++ b/include/linux/kthread.h
-@@ -4,6 +4,36 @@
+@@ -4,6 +4,42 @@
  #include <linux/err.h>
  #include <linux/sched.h>
  
@@ -598,6 +598,12 @@ diff --git a/include/linux/kthread.h b/include/linux/kthread.h
 + * kthread_exit(@fn(@arg)). Returns only if it could not move.
 + */
 +void arch_kthread_move(int cpu, int (*fn)(void *), void *arg);
++/*
++ * A kthread at its initial restart point, for a CPU that is not active
++ * yet: record @mask as its real affinity. It keeps running on its current
++ * CPU until its next restart point, then runs on @mask.
++ */
++void arch_kthread_set_mask(struct task_struct *p, const struct cpumask *mask);
 +#else
 +static inline void arch_kthread_restart_point(int (*fn)(void *), void *arg)
 +{
@@ -615,7 +621,7 @@ diff --git a/include/linux/kthread.h b/include/linux/kthread.h
  __printf(4, 5)
  struct task_struct *kthread_create_on_node(int (*threadfn)(void *data),
  					   void *data,
-@@ -38,6 +68,7 @@ struct task_struct *kthread_create_on_cpu(int (*threadfn)(void *data),
+@@ -38,6 +74,7 @@ struct task_struct *kthread_create_on_cpu(int (*threadfn)(void *data),
  })
  
  void kthread_bind(struct task_struct *k, unsigned int cpu);
@@ -1410,9 +1416,15 @@ diff --git a/kernel/kthread.c b/kernel/kthread.c
  
  	/* If user was SIGKILLed, I release the structure. */
  	done = xchg(&create->done, NULL);
-@@ -200,15 +233,7 @@ static int kthread(void *_create)
+@@ -199,16 +232,14 @@ static int kthread(void *_create)
+ 	__set_current_state(TASK_UNINTERRUPTIBLE);
  	create->result = current;
  	complete(done);
++	/*
++	 * A just-created kthread may be bound to another CPU before its first
++	 * wakeup (workqueue workers, kthread_bind): be restartable there.
++	 */
++	arch_kthread_restart_point(kthread_start, NULL);
  	schedule();
 -
 -	ret = -EINTR;
@@ -1423,11 +1435,12 @@ diff --git a/kernel/kthread.c b/kernel/kthread.c
 -	}
 -	/* we can't just return, we must preserve "self" on stack */
 -	do_exit(ret);
++	arch_kthread_restart_cancel();
 +	do_exit(kthread_start(NULL));
  }
  
  /* called from do_fork() to get node information for about to be created task */
-@@ -487,6 +512,8 @@ int kthread_stop(struct task_struct *k)
+@@ -487,6 +518,8 @@ int kthread_stop(struct task_struct *k)
  }
  EXPORT_SYMBOL(kthread_stop);
  
@@ -1436,7 +1449,7 @@ diff --git a/kernel/kthread.c b/kernel/kthread.c
  int kthreadd(void *unused)
  {
  	struct task_struct *tsk = current;
-@@ -499,7 +526,14 @@ int kthreadd(void *unused)
+@@ -499,7 +532,14 @@ int kthreadd(void *unused)
  
  	current->flags |= PF_NOFREEZE;
  
@@ -1451,7 +1464,7 @@ diff --git a/kernel/kthread.c b/kernel/kthread.c
  		set_current_state(TASK_INTERRUPTIBLE);
  		if (list_empty(&kthread_create_list))
  			schedule();
-@@ -558,6 +592,7 @@ int kthread_worker_fn(void *worker_ptr)
+@@ -558,6 +598,7 @@ int kthread_worker_fn(void *worker_ptr)
  	WARN_ON(worker->task);
  	worker->task = current;
  repeat:
@@ -1953,7 +1966,33 @@ diff --git a/kernel/workqueue.c b/kernel/workqueue.c
  #include <linux/hardirq.h>
  #include <linux/mempolicy.h>
  #include <linux/freezer.h>
-@@ -2125,6 +2126,8 @@ static int worker_thread(void *__worker)
+@@ -1644,7 +1645,24 @@ static void worker_attach_to_pool(struct worker *worker,
+ 	 * set_cpus_allowed_ptr() will fail if the cpumask doesn't have any
+ 	 * online CPUs.  It'll be re-applied when any of the CPUs come up.
+ 	 */
+-	set_cpus_allowed_ptr(worker->task, pool->attrs->cpumask);
++	{
++		int kwret = set_cpus_allowed_ptr(worker->task,
++						 pool->attrs->cpumask);
++#ifdef CONFIG_ARCH_TASKS_STAY_ON_CPU
++		/*
++		 * CPU_UP_PREPARE creates the worker before its CPU is active,
++		 * so set_cpus_allowed_ptr() fails. Record the pool's CPU as the
++		 * worker's real affinity: it stays on its current CPU until its
++		 * first restart point (worker_thread() sleeping) and runs on
++		 * its pool's CPU from then on. Otherwise the worker would wake
++		 * with the inherited all-CPU mask and process its pool's work
++		 * on the wrong CPU.
++		 */
++		if (kwret < 0 && pool->cpu >= 0)
++			arch_kthread_set_mask(worker->task,
++					      pool->attrs->cpumask);
++#endif
++	}
+ 
+ 	/*
+ 	 * The pool->attach_mutex ensures %POOL_DISASSOCIATED remains
+@@ -2125,6 +2143,8 @@ static int worker_thread(void *__worker)
  	/* tell the scheduler that this is a workqueue worker */
  	worker->task->flags |= PF_WQ_WORKER;
  woke_up:
@@ -1962,7 +2001,7 @@ diff --git a/kernel/workqueue.c b/kernel/workqueue.c
  	spin_lock_irq(&pool->lock);
  
  	/* am I supposed to die? */
-@@ -2194,7 +2197,9 @@ sleep:
+@@ -2194,7 +2214,9 @@ sleep:
  	worker_enter_idle(worker);
  	__set_current_state(TASK_INTERRUPTIBLE);
  	spin_unlock_irq(&pool->lock);
@@ -1972,7 +2011,7 @@ diff --git a/kernel/workqueue.c b/kernel/workqueue.c
  	goto woke_up;
  }
  
-@@ -2234,6 +2239,7 @@ static int rescuer_thread(void *__rescuer)
+@@ -2234,6 +2256,7 @@ static int rescuer_thread(void *__rescuer)
  	 */
  	rescuer->task->flags |= PF_WQ_WORKER;
  repeat:
