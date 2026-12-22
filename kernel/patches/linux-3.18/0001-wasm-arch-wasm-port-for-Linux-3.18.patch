@@ -9218,11 +9218,14 @@ index 00000000..2c8fe2d6
 +#include <linux/random.h>
 +#include <linux/bug.h>
 +#include <linux/string.h>
++#include <linux/init.h>
 +#include <asm/random.h>
 +#include <asm/wasi.h>
 +
++extern void kw_add_boot_entropy(const char *buffer, size_t count, int entropy);
++
 +/* In the kernel image: below 4 GiB, as WASI needs (asm/wasi.h). */
-+static u8 rng_seed[32] __initdata;
++static u8 rng_seed[32];
 +
 +void __init setup_boot_rng(void)
 +{
@@ -9231,8 +9234,15 @@ index 00000000..2c8fe2d6
 +	if (WARN_ON(err))
 +		return;
 +	add_device_randomness(rng_seed, sizeof(rng_seed));
-+	memzero_explicit(rng_seed, sizeof(rng_seed));
 +}
++
++static int __init kw_seed_crng(void)
++{
++	kw_add_boot_entropy((const char *)rng_seed, sizeof(rng_seed), 256);
++	memzero_explicit(rng_seed, sizeof(rng_seed));
++	return 0;
++}
++late_initcall(kw_seed_crng);
 diff --git a/arch/wasm/kernel/reboot.c b/arch/wasm/kernel/reboot.c
 new file mode 100644
 index 00000000..4ae5adb9

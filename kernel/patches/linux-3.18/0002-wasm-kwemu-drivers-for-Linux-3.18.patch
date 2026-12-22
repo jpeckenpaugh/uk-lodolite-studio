@@ -1105,6 +1105,18 @@ index 28970b8e..848d72c8 100644
  }
  EXPORT_SYMBOL(add_device_randomness);
  
++/* arch/wasm: credit the boot seed to every pool so getrandom() does not block. */
++void kw_add_boot_entropy(const char *buffer, size_t count, int entropy)
++{
++	mix_pool_bytes(&input_pool, buffer, count);
++	credit_entropy_bits(&input_pool, entropy);
++	mix_pool_bytes(&nonblocking_pool, buffer, count);
++	credit_entropy_bits(&nonblocking_pool, entropy);
++	mix_pool_bytes(&blocking_pool, buffer, count);
++	credit_entropy_bits(&blocking_pool, entropy);
++}
++EXPORT_SYMBOL_GPL(kw_add_boot_entropy);
++
 +/* arch/wasm (CONFIG_KW_PARK) calls it when it resumes from a snapshot. */
 +#if IS_ENABLED(CONFIG_VMGENID) || IS_ENABLED(CONFIG_KW_PARK)
 +static BLOCKING_NOTIFIER_HEAD(vmfork_chain);
