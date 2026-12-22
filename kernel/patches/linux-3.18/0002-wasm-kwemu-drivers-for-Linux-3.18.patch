@@ -648,6 +648,7 @@ index 00000000..3aa4c7ee
 +#include <linux/skbuff.h>
 +#include <linux/spinlock.h>
 +#include <linux/workqueue.h>
++#include <linux/uaccess.h>
 +#include <net/bluetooth/bluetooth.h>
 +#include <net/bluetooth/hci_core.h>
 +#include <asm/irq.h>
@@ -7019,7 +7020,7 @@ index 00000000..204f58ff
 +	while (len) {
 +		size_t n = min_t(size_t, iov->iov_len - off, len);
 +
-+		memcpy(dst, (char *)iov->iov_base + off, n);
++		copy_from_user(dst, (char __user *)iov->iov_base + off, n);
 +		dst = (char *)dst + n;
 +		len -= n;
 +		off += n;
@@ -7041,7 +7042,7 @@ index 00000000..204f58ff
 +	while (len) {
 +		size_t n = min_t(size_t, iov->iov_len - off, len);
 +
-+		memcpy((char *)iov->iov_base + off, src, n);
++		copy_to_user((char __user *)iov->iov_base + off, src, n);
 +		src = (const char *)src + n;
 +		len -= n;
 +		off += n;
