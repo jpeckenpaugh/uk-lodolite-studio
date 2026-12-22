@@ -45,13 +45,13 @@ it slept, and only then may move.
  include/linux/sched.h            |  23 +++
  init/Kconfig                     |  22 +++
  kernel/entry/common.c            |   2 +-
- kernel/sched/core.c              | 231 ++++++++++++++++++++++++++++++-
- 5 files changed, 295 insertions(+), 5 deletions(-)
+ kernel/sched/core.c              | 232 ++++++++++++++++++++++++++++++-
+ 5 files changed, 296 insertions(+), 5 deletions(-)
 
 diff --git a/include/linux/irq-entry-common.h b/include/linux/irq-entry-common.h
 --- a/include/linux/irq-entry-common.h
 +++ b/include/linux/irq-entry-common.h
-@@ -129,6 +129,28 @@ static inline void arch_exit_to_user_mode_work(struct pt_regs *regs,
+@@ -149,6 +149,28 @@ static inline void arch_exit_to_user_mode_work(struct pt_regs *regs,
  }
  #endif
  
@@ -83,7 +83,7 @@ diff --git a/include/linux/irq-entry-common.h b/include/linux/irq-entry-common.h
 diff --git a/include/linux/sched.h b/include/linux/sched.h
 --- a/include/linux/sched.h
 +++ b/include/linux/sched.h
-@@ -1944,6 +1944,29 @@ extern int dl_task_check_affinity(struct task_struct *p, const struct cpumask *m
+@@ -1897,6 +1897,29 @@ extern int dl_task_check_affinity(struct task_struct *p, const struct cpumask *m
  extern void force_compatible_cpus_allowed_ptr(struct task_struct *p);
  extern void relax_compatible_cpus_allowed_ptr(struct task_struct *p);
  
@@ -116,7 +116,7 @@ diff --git a/include/linux/sched.h b/include/linux/sched.h
 diff --git a/init/Kconfig b/init/Kconfig
 --- a/init/Kconfig
 +++ b/init/Kconfig
-@@ -967,6 +967,27 @@ config ARCH_HAS_PTE_PROTNONE
+@@ -928,6 +928,27 @@ endmenu
  config ARCH_SUPPORTS_NUMA_BALANCING
  	bool
  
@@ -144,7 +144,7 @@ diff --git a/init/Kconfig b/init/Kconfig
  #
  # For architectures that prefer to flush all TLBs after a number of pages
  # are unmapped instead of sending one IPI per page to flush. The architecture
-@@ -974,6 +995,7 @@ config ARCH_SUPPORTS_NUMA_BALANCING
+@@ -935,6 +956,7 @@ config ARCH_SUPPORTS_NUMA_BALANCING
  # written after the unmap. Details are in mm/rmap.c near the check for
  # should_defer_flush. The architecture should also consider if the full flush
  # and the refill costs are offset by the savings of sending fewer IPIs.
@@ -155,19 +155,19 @@ diff --git a/init/Kconfig b/init/Kconfig
 diff --git a/kernel/entry/common.c b/kernel/entry/common.c
 --- a/kernel/entry/common.c
 +++ b/kernel/entry/common.c
-@@ -52,7 +52,7 @@ static __always_inline unsigned long __exit_to_user_mode_loop(struct pt_regs *re
+@@ -28,7 +28,7 @@ __always_inline unsigned long exit_to_user_mode_loop(struct pt_regs *regs,
+ 		local_irq_enable_exit_to_user(ti_work);
  
- 		if (ti_work & (_TIF_NEED_RESCHED | _TIF_NEED_RESCHED_LAZY)) {
- 			if (!rseq_grant_slice_extension(ti_work, TIF_SLICE_EXT_DENY))
--				schedule();
-+				arch_exit_to_user_mode_schedule();
- 		}
+ 		if (ti_work & (_TIF_NEED_RESCHED | _TIF_NEED_RESCHED_LAZY))
+-			schedule();
++			arch_exit_to_user_mode_schedule();
  
  		if (ti_work & _TIF_UPROBE)
+ 			uprobe_notify_resume(regs);
 diff --git a/kernel/sched/core.c b/kernel/sched/core.c
 --- a/kernel/sched/core.c
 +++ b/kernel/sched/core.c
-@@ -2672,8 +2672,12 @@ static int migration_cpu_stop(void *data)
+@@ -2582,8 +2582,12 @@ static int migration_cpu_stop(void *data)
  	 * we're holding p->pi_lock.
  	 */
  	if (task_rq(p) == rq) {
@@ -181,7 +181,7 @@ diff --git a/kernel/sched/core.c b/kernel/sched/core.c
  
  		if (pending) {
  			p->migration_pending = NULL;
-@@ -2787,6 +2791,111 @@ int push_cpu_stop(void *arg)
+@@ -2693,6 +2697,112 @@ int push_cpu_stop(void *arg)
  	return 0;
  }
  
@@ -238,7 +238,7 @@ diff --git a/kernel/sched/core.c b/kernel/sched/core.c
 +	/* As migrate_enable() and affine_move_task() would, under one lock. */
 +	rq = task_rq_lock(p, &rf);
 +	if (p->cpus_ptr != &p->cpus_mask)
-+		do_set_cpus_allowed(p, &ac);
++		__do_set_cpus_allowed(p, &ac);
 +	pending = p->migration_pending;
 +	if (cpumask_test_cpu(cpu, &p->cpus_mask)) {
 +		if ((p->migration_flags & MDF_PUSH) && !rq->push_busy) {
@@ -290,10 +290,11 @@ diff --git a/kernel/sched/core.c b/kernel/sched/core.c
 +}
 +#endif
 +
- static inline void mm_update_cpus_allowed(struct mm_struct *mm, const cpumask_t *affmask);
- 
++
  /*
-@@ -3140,6 +3249,7 @@ static int __set_cpus_allowed_ptr_locked(struct task_struct *p,
+  * sched_class::set_cpus_allowed must do the below, but is not required to
+  * actually call this function.
+@@ -3083,6 +3193,7 @@ static int __set_cpus_allowed_ptr_locked(struct task_struct *p,
  	const struct cpumask *cpu_allowed_mask = task_cpu_possible_mask(p);
  	const struct cpumask *cpu_valid_mask = cpu_active_mask;
  	bool kthread = p->flags & PF_KTHREAD;
@@ -301,7 +302,7 @@ diff --git a/kernel/sched/core.c b/kernel/sched/core.c
  	unsigned int dest_cpu;
  	int ret = 0;
  
-@@ -3178,9 +3288,22 @@ static int __set_cpus_allowed_ptr_locked(struct task_struct *p,
+@@ -3123,9 +3234,22 @@ static int __set_cpus_allowed_ptr_locked(struct task_struct *p,
  			goto out;
  		}
  
@@ -327,9 +328,9 @@ diff --git a/kernel/sched/core.c b/kernel/sched/core.c
  			ret = -EBUSY;
  			goto out;
  		}
-@@ -3199,6 +3322,21 @@ static int __set_cpus_allowed_ptr_locked(struct task_struct *p,
+@@ -3144,6 +3268,21 @@ static int __set_cpus_allowed_ptr_locked(struct task_struct *p,
  
- 	do_set_cpus_allowed(p, ctx);
+ 	__do_set_cpus_allowed(p, ctx);
  
 +	if (stay) {
 +		/*
@@ -349,7 +350,7 @@ diff --git a/kernel/sched/core.c b/kernel/sched/core.c
  	return affine_move_task(rq, p, rf, dest_cpu, ctx->flags);
  
  out:
-@@ -3636,6 +3774,42 @@ static int select_fallback_rq(int cpu, struct task_struct *p)
+@@ -3582,6 +3721,42 @@ static int select_fallback_rq(int cpu, struct task_struct *p)
  	return dest_cpu;
  }
  
@@ -392,7 +393,7 @@ diff --git a/kernel/sched/core.c b/kernel/sched/core.c
  /*
   * The caller (fork, wakeup) owns p->pi_lock, ->cpus_ptr is stable.
   */
-@@ -3649,6 +3823,10 @@ int select_task_rq(struct task_struct *p, int cpu, int *wake_flags)
+@@ -3595,6 +3770,10 @@ int select_task_rq(struct task_struct *p, int cpu, int *wake_flags)
  		*wake_flags |= WF_RQ_SELECTED;
  	} else {
  		cpu = cpumask_any(p->cpus_ptr);
@@ -403,7 +404,7 @@ diff --git a/kernel/sched/core.c b/kernel/sched/core.c
  	}
  
  	/*
-@@ -5481,6 +5659,24 @@ asmlinkage __visible void schedule_tail(struct task_struct *prev)
+@@ -5295,6 +5474,24 @@ asmlinkage __visible void schedule_tail(struct task_struct *prev)
  	calculate_sigpending();
  }
  
@@ -428,7 +429,7 @@ diff --git a/kernel/sched/core.c b/kernel/sched/core.c
  /*
   * context_switch - switch to the new MM and the new thread's register state.
   */
-@@ -5663,6 +5859,26 @@ void sched_exec(void)
+@@ -5474,6 +5671,26 @@ void sched_exec(void)
  	struct migration_arg arg;
  	int dest_cpu;
  
@@ -448,14 +449,14 @@ diff --git a/kernel/sched/core.c b/kernel/sched/core.c
 +
 +		rq = task_rq_lock(p, &rf);
 +		if (p->cpus_ptr != &p->cpus_mask)
-+			do_set_cpus_allowed(p, &ac);
++			__do_set_cpus_allowed(p, &ac);
 +		task_rq_unlock(rq, p, &rf);
 +	}
 +#endif
  	scoped_guard (raw_spinlock_irqsave, &p->pi_lock) {
  		dest_cpu = p->sched_class->select_task_rq(p, task_cpu(p), WF_EXEC);
  		if (dest_cpu == smp_processor_id())
-@@ -5673,6 +5889,13 @@ void sched_exec(void)
+@@ -5484,6 +5701,13 @@ void sched_exec(void)
  
  		arg = (struct migration_arg){ p, dest_cpu };
  	}
