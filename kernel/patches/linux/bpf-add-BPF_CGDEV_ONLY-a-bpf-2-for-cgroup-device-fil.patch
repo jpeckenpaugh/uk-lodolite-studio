@@ -51,7 +51,7 @@ diff --git a/include/linux/bpf-cgroup-defs.h b/include/linux/bpf-cgroup-defs.h
 diff --git a/include/linux/bpf-cgroup.h b/include/linux/bpf-cgroup.h
 --- a/include/linux/bpf-cgroup.h
 +++ b/include/linux/bpf-cgroup.h
-@@ -502,7 +502,13 @@ static inline int bpf_percpu_cgroup_storage_update(struct bpf_map *map,
+@@ -499,7 +499,13 @@ static inline int bpf_percpu_cgroup_storage_update(struct bpf_map *map,
  #define BPF_CGROUP_RUN_PROG_UDP6_RECVMSG_LOCK(sk, uaddr, uaddrlen) ({ 0; })
  #define BPF_CGROUP_RUN_PROG_UNIX_RECVMSG_LOCK(sk, uaddr, uaddrlen) ({ 0; })
  #define BPF_CGROUP_RUN_PROG_SOCK_OPS(sock_ops) ({ 0; })
@@ -111,7 +111,7 @@ diff --git a/kernel/bpf/Makefile b/kernel/bpf/Makefile
  CFLAGS_core.o += -Wno-override-init $(cflags-nogcse-yy)
 +obj-$(CONFIG_BPF_CGDEV_ONLY) += cgdev.o
  
- obj-$(CONFIG_BPF_SYSCALL) += syscall.o verifier.o inode.o helpers.o tnum.o cnum.o log.o token.o liveness.o const_fold.o diagnostics.o
+ obj-$(CONFIG_BPF_SYSCALL) += syscall.o verifier.o inode.o helpers.o tnum.o log.o token.o liveness.o
  obj-$(CONFIG_BPF_SYSCALL) += bpf_iter.o map_iter.o task_iter.o prog_iter.o link_iter.o
 diff --git a/kernel/bpf/cgdev.c b/kernel/bpf/cgdev.c
 new file mode 100644
@@ -836,7 +836,7 @@ new file mode 100644
 diff --git a/security/device_cgroup.c b/security/device_cgroup.c
 --- a/security/device_cgroup.c
 +++ b/security/device_cgroup.c
-@@ -849,7 +849,7 @@ static int devcgroup_legacy_check_permission(short type, u32 major, u32 minor,
+@@ -855,7 +855,7 @@ static int devcgroup_legacy_check_permission(short type, u32 major, u32 minor,
  
  #endif /* CONFIG_CGROUP_DEVICE */
  

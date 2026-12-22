@@ -17,13 +17,14 @@ leave it out.
 diff --git a/net/Kconfig b/net/Kconfig
 --- a/net/Kconfig
 +++ b/net/Kconfig
-@@ -67,9 +67,15 @@ config SKB_EXTENSIONS
+@@ -67,10 +67,16 @@ config SKB_EXTENSIONS
  	bool
  
  config NET_DEVMEM
 -	def_bool y
 +	bool "Device memory TCP" if EXPERT
 +	default y
+ 	select GENERIC_ALLOCATOR
  	depends on DMA_SHARED_BUFFER
  	depends on PAGE_POOL
 +	help

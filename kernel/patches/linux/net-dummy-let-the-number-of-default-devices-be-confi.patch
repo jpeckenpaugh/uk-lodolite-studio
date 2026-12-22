@@ -20,7 +20,7 @@ it.
 diff --git a/drivers/net/Kconfig b/drivers/net/Kconfig
 --- a/drivers/net/Kconfig
 +++ b/drivers/net/Kconfig
-@@ -71,6 +71,20 @@ config DUMMY
+@@ -72,6 +72,20 @@ config DUMMY
  	  To compile this driver as a module, choose M here: the module
  	  will be called dummy.
  
@@ -52,4 +52,4 @@ diff --git a/drivers/net/dummy.c b/drivers/net/dummy.c
 +static int numdummies = CONFIG_DUMMY_NUMDUMMIES;
  
  /* fake multicast ability */
- static int set_multicast_list(struct net_device *dev,
+ static void set_multicast_list(struct net_device *dev)
