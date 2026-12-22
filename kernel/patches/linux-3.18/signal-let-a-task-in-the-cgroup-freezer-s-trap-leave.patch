@@ -1,0 +1,103 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Aditya Salunkhe <aditya.salunkh919@gmail.com>
+Date: Sun, 22 Nov 2026 21:44:05 +0530
+Subject: [PATCH] signal: let a task in the cgroup freezer's trap leave it for
+ a park cycle
+
+A task frozen by the cgroup v2 freezer sleeps in do_freezer_trap(),
+inside get_signal(), and never gets back to the user-mode boundary while
+the cgroup stays frozen. arch/wasm parks user tasks at that boundary, and
+its wakeup (TIF_NOTIFY_SIGNAL) only sends such a task back into the trap,
+so every park cycle, and so every snapshot, ended with -EBUSY naming it
+while any cgroup was frozen (Android freezes every cached app this way).
+
+While user tasks are asked to park (kw_park_users_pending(), new in
+linux/kw_park.h), leave get_signal() with no signal instead of trapping
+again, clearing TIF_SIGPENDING as the trap does, so the task reaches its
+park point. The arch sets TIF_SIGPENDING again for a task with
+JOBCTL_TRAP_FREEZE or still counted frozen, so it traps again on its way
+back to user mode: its park does (after the cycle, after a park called
+off, and after a restore), and so does a cycle that fails, for a task
+that left the trap but had not parked yet. The task stays counted frozen
+while parked (current->frozen is left alone), so the cgroup stays
+"frozen 1" throughout; a thaw while it is parked is taken by
+cgroup_leave_frozen() in get_signal() once resumed.
+
+A vfork child stays in the trap: the arch parks it only once it has
+exec'd or exited, which its parent waits for in wait_for_vfork_done(),
+where it cannot park, so leaving would let it run while frozen.
+Adapted to Linux 3.18.140: 3.18 has no cgroup v2 freezer trap (JOBCTL_TRAP_FREEZE/do_freezer_trap); the freezer sleeps in try_to_freeze() at the top of get_signal(), so skip it while kw_park_users_pending() is set (except for a vfork child). Add kw_park_users_pending() to linux/kw_park.h.
+---
+ include/linux/kw_park.h | 16 ++++++++++++++++
+ kernel/signal.c         | 11 ++++++++++-
+ 2 files changed, 26 insertions(+), 1 deletion(-)
+
+diff --git a/include/linux/kw_park.h b/include/linux/kw_park.h
+--- a/include/linux/kw_park.h
++++ b/include/linux/kw_park.h
+@@ -25,6 +25,7 @@ struct notifier_block;
+ 
+ #ifdef CONFIG_KW_PARK
+ extern int kw_park_kthreads;
++extern int kw_park_users;
+ 
+ void kw_park_kthread(int (*fn)(void *), void *arg);
+ 
+@@ -47,6 +48,16 @@ static inline bool kw_park_pending(void)
+ 	return unlikely(READ_ONCE(kw_park_kthreads));
+ }
+ 
++/*
++ * True while user tasks are asked to park at their user-mode boundary. A
++ * user task that sleeps on its way there, never reaching it (the cgroup
++ * freezer's trap in get_signal()), leaves that sleep while this is set.
++ */
++static inline bool kw_park_users_pending(void)
++{
++	return unlikely(READ_ONCE(kw_park_users));
++}
++
+ /*
+  * Park here if asked to. A parked thread resumes on a fresh stack in
+  * fn(arg), whose return value is its exit code as for a kthread function,
+@@ -67,6 +78,11 @@ static inline bool kw_park_pending(void)
+ 	return false;
+ }
+ 
++static inline bool kw_park_users_pending(void)
++{
++	return false;
++}
++
+ static inline void kw_park_point(int (*fn)(void *), void *arg)
+ {
+ }
+diff --git a/kernel/signal.c b/kernel/signal.c
+--- a/kernel/signal.c
++++ b/kernel/signal.c
+@@ -34,6 +34,7 @@
+ #include <linux/compat.h>
+ #include <linux/cn_proc.h>
+ #include <linux/compiler.h>
++#include <linux/kw_park.h>
+ 
+ #define CREATE_TRACE_POINTS
+ #include <trace/events/signal.h>
+@@ -2242,8 +2243,16 @@ int get_signal(struct ksignal *ksig)
+ 	 * Do this once, we can't return to user-mode if freezing() == T.
+ 	 * do_signal_stop() and ptrace_stop() do freezable_schedule() and
+ 	 * thus do not need another check after return.
++	 *
++	 * A park cycle (linux/kw_park.h) waits for this task at its user-mode
++	 * boundary. 3.18 has no cgroup v2 freezer trap in get_signal(); the
++	 * freezer sleeps in try_to_freeze() here, so leave it untaken while
++	 * users are asked to park and let the arch park the task at the
++	 * boundary. A vfork child stays: it parks only after its exec or exit,
++	 * which its parent waits for where it cannot park.
+ 	 */
+-	try_to_freeze();
++	if (!(kw_park_users_pending() && !READ_ONCE(current->vfork_done)))
++		try_to_freeze();
+ 
+ relock:
+ 	spin_lock_irq(&sighand->siglock);
