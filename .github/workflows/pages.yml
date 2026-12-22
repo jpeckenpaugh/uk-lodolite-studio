@@ -37,7 +37,11 @@ jobs:
           TAG=v0.3.0-261211-8c60aa6
           BASE=https://github.com/pithings/unkernel/releases/download/$TAG
           mkdir -p vendor/build/bundle vendor/build/distro vendor/build/gl-wasm vendor/build/vk
-          curl -fsSL "$BASE/unkernel-smp.wasm" -o vendor/build/bundle/unkernel.wasm
+          # The page needs the base bundle with the SMP patch section (it splits
+          # UP + SMP itself); unkernel.tgz carries it as package/dist/unkernel.wasm.
+          curl -fsSL "$BASE/unkernel.tgz" -o /tmp/unkernel.tgz
+          tar -xzf /tmp/unkernel.tgz -C /tmp package/dist/unkernel.wasm
+          cp /tmp/package/dist/unkernel.wasm vendor/build/bundle/unkernel.wasm
           curl -fsSL "$BASE/alpine.erofs"     -o vendor/build/distro/alpine.erofs
           curl -fsSL "$BASE/debian.erofs"     -o vendor/build/distro/debian.erofs
           curl -fsSL "$BASE/distros.json"     -o vendor/build/distro/distros.json
