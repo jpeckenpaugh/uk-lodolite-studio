@@ -44,6 +44,7 @@ const CATALOG_DISTRO_LABELS: Readonly<Record<string, string>> = {
 	alpine: "Alpine 3.24",
 	debian: "Debian 13",
 	libreelec: "LibreELEC 12 (Kodi)",
+	tinycore: "Tiny Core 17.0",
 };
 
 interface CatalogDistro { name: string; label: string; url: string; size: number; imageId?: string }

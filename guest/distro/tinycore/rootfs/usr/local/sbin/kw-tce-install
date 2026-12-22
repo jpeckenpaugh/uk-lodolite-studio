@@ -1,0 +1,139 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Pooya Parsa <pooya@pi0.io>
+# kw-tce-install NAME: install the tcz extension providing command NAME
+# and exit 0 if NAME is installed now, else print bash's "command not
+# found" and exit 127. The lookup first reads the baked command ->
+# extension table /usr/local/lib/kw-tce-commands (from the pinned
+# provides.db.gz at build time; no network or unpacking), so a command such
+# as tree installs immediately. Only on a miss does it fetch the
+# repository's provides.db.gz (about 11 MiB uncompressed) into the TCE
+# directory ($TCEDIR/provides.db: /data/tce with a data disk, else
+# /tmp/tce), refreshed after seven days, with a status line before the
+# download and unpacking; a record's first line is its extension
+# (NAME.tcz), the following lines the files it installs, and a command is
+# matched by its exact path in /usr/local/bin, /usr/local/sbin, /usr/bin,
+# /usr/sbin, /bin or /sbin (a leading slash is optional), preferring a
+# non- -dev extension. If nothing matches, NAME.tcz itself is tried on the
+# mirror. tce-load downloads the extension and its deps and installs it
+# with sudo; this script runs it as the image's user account when called as
+# root (tce-load refuses root). Interactive bash only; KW_AUTO_TCE=0 turns
+# it off (kw-tce-auto.sh).
+
+# unkernel: install the tcz extension that provides a command.
+cmd=${1-}
+notfound() { echo "bash: $cmd: command not found" >&2; exit 127; }
+case $cmd in ''|*[!A-Za-z0-9._+-]*) notfound ;; esac
+# A name that differs from a command in PATH only by its case is a typo
+# (a phone's keyboard capitalises a line's first letter), not a package.
+case $cmd in *[A-Z]*)
+	lower=$(printf %s "$cmd" | tr A-Z a-z)
+	if command -v "$lower" >/dev/null 2>&1; then
+		echo "bash: $cmd: command not found ($lower: only the case differs)" >&2
+		exit 127
+	fi ;;
+esac
+awk '$2 == "00000000" { f = 1 } END { exit !f }' /proc/net/route 2>/dev/null || notfound
+
+gray= reset=
+if [ -t 2 ]; then
+	gray=$(printf '\033[90m')
+	reset=$(printf '\033[0m')
+fi
+trap 'printf "%s" "$reset" >&2; exit 130' INT TERM
+pre="$cmd: not found, "
+say() { printf '%s%s%s%s\n' "$gray" "$pre" "$1" "$reset" >&2; pre=; }
+
+# afind: find the extension that installs cmd in one of the bin dirs from
+# the full provides.db. Prefer a non-dev extension; exit 1 when none has
+# the exact path.
+afind() {
+	awk -v c="$cmd" '
+	BEGIN { RS=""; FS="\n"; n=split("/usr/local/bin /usr/local/sbin /usr/bin /usr/sbin /bin /sbin", b, " ") }
+	{
+		e=$1; sub(/^\/+/, "", e)
+		if (e !~ /\.tcz$/) next
+		for (i=2; i<=NF; i++) {
+			p=$i; sub(/^\/+/, "", p)
+			for (j=1; j<=n; j++)
+				if (p == b[j] "/" c) {
+					if (e ~ /-dev\.tcz$/) { if (dev == "") dev=e }
+					else if (best == "") { best=e; exit }
+				}
+		}
+	}
+	END { if (best != "") print best; else if (dev != "") print dev; else exit 1 }
+	' "$db"
+}
+
+# Fast path: the baked map, "CMD<TAB>EXT.tcz" (one line per command;
+# prefer non-dev if a line is duplicated).
+ext=
+map=/usr/local/lib/kw-tce-commands
+if [ -r "$map" ]; then
+	ext=$(awk -F '\t' -v c="$cmd" '
+		$1 == c {
+			if ($2 ~ /-dev\.tcz$/) { if (dev == "") dev = $2 }
+			else if (best == "") best = $2
+		}
+		END { if (best != "") print best; else if (dev != "") print dev }
+	' "$map" 2>/dev/null) || ext=
+fi
+
+if [ -z "$ext" ]; then
+	tcedir=$(readlink /etc/sysconfig/tcedir 2>/dev/null)
+	[ -n "$tcedir" ] || tcedir=/tmp/tce
+	[ -d "$tcedir" ] || mkdir -p "$tcedir" 2>/dev/null || notfound
+	db="$tcedir/provides.db"
+
+	MIRROR=
+	. /etc/init.d/tc-functions
+	getMirror >/dev/null 2>&1 || notfound
+
+	# download_provides and unpack_provides: the database next to the
+	# extensions, through a temp file in the same directory so a cut-off
+	# download leaves the old one intact.
+	tmp="$db.$$"
+	download_provides() {
+		rm -f "$tmp" "$tmp.gz"
+		wget -q -O "$tmp.gz" "$MIRROR/provides.db.gz" 2>/dev/null ||
+			{ rm -f "$tmp.gz"; return 1; }
+	}
+	unpack_provides() {
+		gunzip -c "$tmp.gz" > "$tmp" 2>/dev/null && [ -s "$tmp" ] ||
+			{ rm -f "$tmp" "$tmp.gz"; return 1; }
+		rm -f "$tmp.gz"
+		mv -f "$tmp" "$db" || { rm -f "$tmp"; return 1; }
+	}
+	if [ ! -s "$db" ] || [ -n "$(find "$db" -mmin +10080 2>/dev/null)" ]; then
+		say "fetching the extension index"
+		if download_provides; then
+			say "unpacking the extension index"
+			unpack_provides || { [ -s "$db" ] || notfound; }
+		else
+			[ -s "$db" ] || notfound
+		fi
+	else
+		say "searching the extension index"
+	fi
+
+	ext=$(afind) || ext=
+	if [ -z "$ext" ]; then
+		# A direct extension of the command's name (some packages provide
+		# a command only through a startup script); tce-load checks deps.
+		say "checking for $cmd.tcz"
+		wget -q --spider "$MIRROR/$cmd.tcz" 2>/dev/null && ext="$cmd.tcz" || notfound
+	fi
+fi
+case $ext in *[!A-Za-z0-9._+-]*|'') notfound ;; esac
+name=${ext%.tcz}
+
+say "tce-load -wi $name"
+printf '%s' "$gray" >&2
+if [ "$(id -u)" = 0 ]; then
+	/bin/su user -c "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin exec /usr/bin/tce-load -wi '$name'" </dev/null >&2
+else
+	/usr/bin/tce-load -wi "$name" </dev/null >&2
+fi || { printf '%s' "$reset" >&2; notfound; }
+printf '%s' "$reset" >&2
+command -v "$cmd" >/dev/null 2>&1 || notfound

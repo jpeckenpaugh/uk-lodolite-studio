@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Pooya Parsa <pooya@pi0.io>
+# /etc/hosts of the Tiny Core image.
+
+127.0.0.1	localhost
+127.0.1.1	unkernel
+::1		localhost ip6-localhost ip6-loopback

@@ -136,7 +136,7 @@ export function appPackages(d: TerminalApp): string[] {
 	return isDistro(g) ? d.packages?.[g] ?? [] : [];
 }
 
-const DISTRO_NAMES: Readonly<Record<string, string>> = { alpine: "Alpine", debian: "Debian", libreelec: "LibreELEC 12 (Kodi)" };
+const DISTRO_NAMES: Readonly<Record<string, string>> = { alpine: "Alpine", debian: "Debian", libreelec: "LibreELEC 12 (Kodi)", tinycore: "Tiny Core 17.0" };
 
 /** Why the app cannot run on this page, or null. */
 export function unavailable(d: AppDef): string | null {

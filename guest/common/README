@@ -16,9 +16,21 @@ Things to try
   @PKG@ htop
                     Install packages from @MIRROR@ mirrors. Typed
                     in a shell it runs through sudo for you.
+@if alpine
   htop              Or just type the command: if it is missing, the
                     package that provides it is installed for you
                     (@AUTO@=0 turns that off).
+@end
+@if debian
+  htop              Or just type the command: if it is missing, the
+                    package that provides it is installed for you
+                    (@AUTO@=0 turns that off).
+@end
+@if tinycore
+  htop              Or just type the command: if it is missing, its tcz
+                    extension is installed for you
+                    (@AUTO@=0 turns that off).
+@end
   claude, opencode, fx, node, bun, uv
                     Installed into ~/.local/bin the first time you run
                     one (claude and opencode are 250-360 MB, so they
