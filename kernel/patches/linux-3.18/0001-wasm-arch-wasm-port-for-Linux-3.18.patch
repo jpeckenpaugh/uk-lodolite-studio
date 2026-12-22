@@ -5,7 +5,7 @@ Subject: [PATCH] wasm: arch/wasm port for Linux 3.18
 
 ---
  arch/wasm/Kbuild                          |    1 +
- arch/wasm/Kconfig                         |  163 +++
+ arch/wasm/Kconfig                         |  166 +++
  arch/wasm/Kconfig.debug                   |    1 +
  arch/wasm/Makefile                        |   67 ++
  arch/wasm/configs/kw_defconfig            |  154 +++
@@ -13,12 +13,12 @@ Subject: [PATCH] wasm: arch/wasm port for Linux 3.18
  arch/wasm/include/asm/Kbuild              |   70 ++
  arch/wasm/include/asm/asm-offsets.h       |    1 +
  arch/wasm/include/asm/asm.h               |   46 +
- arch/wasm/include/asm/atomic.h            |  138 +++
+ arch/wasm/include/asm/atomic.h            |  141 +++
  arch/wasm/include/asm/barrier.h           |   77 ++
- arch/wasm/include/asm/cache.h             |   12 +
+ arch/wasm/include/asm/cache.h             |   15 +
  arch/wasm/include/asm/cacheflush.h        |   22 +
  arch/wasm/include/asm/clocksource.h       |    7 +
- arch/wasm/include/asm/cmpxchg.h           |  126 ++
+ arch/wasm/include/asm/cmpxchg.h           |  142 +++
  arch/wasm/include/asm/current.h           |   29 +
  arch/wasm/include/asm/delay.h             |   30 +
  arch/wasm/include/asm/dma-mapping.h       |    9 +
@@ -30,7 +30,7 @@ Subject: [PATCH] wasm: arch/wasm port for Linux 3.18
  arch/wasm/include/asm/io.h                |   28 +
  arch/wasm/include/asm/irq.h               |   62 +
  arch/wasm/include/asm/irq_work.h          |   15 +
- arch/wasm/include/asm/irqflags.h          |   98 ++
+ arch/wasm/include/asm/irqflags.h          |   99 ++
  arch/wasm/include/asm/kw_emu.h            |  252 ++++
  arch/wasm/include/asm/kwcpu.h             |   23 +
  arch/wasm/include/asm/kwprof.h            |  106 ++
@@ -48,14 +48,14 @@ Subject: [PATCH] wasm: arch/wasm port for Linux 3.18
  arch/wasm/include/asm/rwonce.h            |    5 +
  arch/wasm/include/asm/seccomp.h           |   17 +
  arch/wasm/include/asm/shmparam.h          |    5 +
- arch/wasm/include/asm/smp.h               |   73 ++
- arch/wasm/include/asm/spinlock.h          |   96 ++
+ arch/wasm/include/asm/smp.h               |   75 ++
+ arch/wasm/include/asm/spinlock.h          |  107 ++
  arch/wasm/include/asm/spinlock_types.h    |   21 +
  arch/wasm/include/asm/stacktrace.h        |   16 +
  arch/wasm/include/asm/string.h            |   30 +
  arch/wasm/include/asm/syscall.h           |  117 ++
  arch/wasm/include/asm/syscall_wrapper.h   |   68 ++
- arch/wasm/include/asm/thread_info.h       |   99 ++
+ arch/wasm/include/asm/thread_info.h       |  100 ++
  arch/wasm/include/asm/time.h              |   19 +
  arch/wasm/include/asm/tlbflush.h          |   33 +
  arch/wasm/include/asm/uaccess.h           |  273 +++++
@@ -89,6 +89,7 @@ Subject: [PATCH] wasm: arch/wasm port for Linux 3.18
  arch/wasm/kernel/Makefile                 |   31 +
  arch/wasm/kernel/Makefile.syscalls        |    6 +
  arch/wasm/kernel/asm-offsets.c            |   21 +
+ arch/wasm/kernel/bitops.c                 |   15 +
  arch/wasm/kernel/cpu.c                    |  199 ++++
  arch/wasm/kernel/dma.c                    |   77 ++
  arch/wasm/kernel/entry.S                  |  174 +++
@@ -97,21 +98,21 @@ Subject: [PATCH] wasm: arch/wasm port for Linux 3.18
  arch/wasm/kernel/irqflags.c               |   10 +
  arch/wasm/kernel/kwemu_stub.c             |   51 +
  arch/wasm/kernel/park.c                   | 1278 +++++++++++++++++++++
- arch/wasm/kernel/process.c                |  523 +++++++++
+ arch/wasm/kernel/process.c                |  536 +++++++++
  arch/wasm/kernel/prof.c                   |   52 +
  arch/wasm/kernel/ptrace.c                 |  229 ++++
  arch/wasm/kernel/random.c                 |   30 +
  arch/wasm/kernel/reboot.c                 |   37 +
  arch/wasm/kernel/setup.c                  |   78 ++
  arch/wasm/kernel/signal.c                 |  325 ++++++
- arch/wasm/kernel/smp.c                    |  314 +++++
+ arch/wasm/kernel/smp.c                    |  332 ++++++
  arch/wasm/kernel/sync.c                   |  110 ++
  arch/wasm/kernel/sys.c                    |   27 +
  arch/wasm/kernel/syscall_table.c          |   20 +
  arch/wasm/kernel/time.c                   |  135 +++
- arch/wasm/kernel/traps.c                  |  344 ++++++
+ arch/wasm/kernel/traps.c                  |  354 ++++++
  arch/wasm/kernel/vmlinux.lds.S            |  189 +++
- arch/wasm/kernel/wait.c                   |  270 +++++
+ arch/wasm/kernel/wait.c                   |  272 +++++
  arch/wasm/kernel/wasi.c                   |  384 +++++++
  arch/wasm/lib/Makefile                    |    4 +
  arch/wasm/lib/delay.c                     |   21 +
@@ -121,7 +122,7 @@ Subject: [PATCH] wasm: arch/wasm port for Linux 3.18
  arch/wasm/mm/init.c                       |   79 ++
  arch/wasm/mm/sigpage.c                    |   64 ++
  arch/wasm/mm/tlb.c                        |  397 +++++++
- 117 files changed, 11616 insertions(+)
+ 118 files changed, 11714 insertions(+)
  create mode 100644 arch/wasm/Kbuild
  create mode 100644 arch/wasm/Kconfig
  create mode 100644 arch/wasm/Kconfig.debug
@@ -207,6 +208,7 @@ Subject: [PATCH] wasm: arch/wasm port for Linux 3.18
  create mode 100644 arch/wasm/kernel/Makefile
  create mode 100644 arch/wasm/kernel/Makefile.syscalls
  create mode 100644 arch/wasm/kernel/asm-offsets.c
+ create mode 100644 arch/wasm/kernel/bitops.c
  create mode 100644 arch/wasm/kernel/cpu.c
  create mode 100644 arch/wasm/kernel/dma.c
  create mode 100644 arch/wasm/kernel/entry.S
@@ -250,7 +252,7 @@ diff --git a/arch/wasm/Kconfig b/arch/wasm/Kconfig
 new file mode 100644
 --- /dev/null
 +++ b/arch/wasm/Kconfig
-@@ -0,0 +1,163 @@
+@@ -0,0 +1,166 @@
 +# SPDX-License-Identifier: GPL-2.0-only
 +
 +menu "Wasm-specific options"
@@ -310,7 +312,7 @@ new file mode 100644
 +	select HAVE_ARCH_MMAP_RND_BITS
 +	select LOCK_MM_AND_FIND_VMA
 +	select GENERIC_SMP_IDLE_THREAD if SMP
-+	select ARCH_USE_QUEUED_RWLOCKS if SMP
++	select ARCH_USE_QUEUE_RWLOCK if SMP
 +	select ARCH_TASKS_STAY_ON_CPU if SMP
 +
 +# arm64 ELF userspace runs on the kwemu software CPU with real page tables
@@ -349,6 +351,9 @@ new file mode 100644
 +config HZ
 +	int
 +	default 100
++
++config HOTPLUG_CPU
++	def_bool y if SMP
 +
 +config NR_CPUS
 +	int "Maximum number of CPUs (2-32)" if SMP
@@ -678,8 +683,8 @@ new file mode 100644
 +CONFIG_VXLAN=y
 +CONFIG_NFT_LIMIT=y
 +CONFIG_NETFILTER_XT_TARGET_LOG=y
-+CONFIG_PAGE_BLOCK_MAX_ORDER=6
-+CONFIG_CONTIG_ALLOC=y
++# 3.18 NO_HZ idle load balancing does not kick the secondary CPUs here.
++# CONFIG_NO_HZ_IDLE is not set
 diff --git a/arch/wasm/include/asm/Kbuild b/arch/wasm/include/asm/Kbuild
 new file mode 100644
 --- /dev/null
@@ -816,7 +821,7 @@ diff --git a/arch/wasm/include/asm/atomic.h b/arch/wasm/include/asm/atomic.h
 new file mode 100644
 --- /dev/null
 +++ b/arch/wasm/include/asm/atomic.h
-@@ -0,0 +1,138 @@
+@@ -0,0 +1,141 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +#ifndef _ASM_WASM_ATOMIC_H
 +#define _ASM_WASM_ATOMIC_H
@@ -874,6 +879,9 @@ new file mode 100644
 +#define atomic_fetch_and(i, v)	__atomic_fetch_and(&(v)->counter, (i), __ATOMIC_SEQ_CST)
 +#define atomic_fetch_or(i, v)	__atomic_fetch_or(&(v)->counter, (i), __ATOMIC_SEQ_CST)
 +#define atomic_fetch_xor(i, v)	__atomic_fetch_xor(&(v)->counter, (i), __ATOMIC_SEQ_CST)
++#define atomic_and(i, v)	((void)__atomic_fetch_and(&(v)->counter, (i), __ATOMIC_SEQ_CST))
++#define atomic_andnot(i, v)	((void)__atomic_fetch_and(&(v)->counter, ~(i), __ATOMIC_SEQ_CST))
++#define atomic_fetch_andnot(i, v) __atomic_fetch_and(&(v)->counter, ~(i), __ATOMIC_SEQ_CST)
 +
 +#define atomic_inc(v)		atomic_add(1, v)
 +#define atomic_dec(v)		atomic_sub(1, v)
@@ -1041,7 +1049,7 @@ diff --git a/arch/wasm/include/asm/cache.h b/arch/wasm/include/asm/cache.h
 new file mode 100644
 --- /dev/null
 +++ b/arch/wasm/include/asm/cache.h
-@@ -0,0 +1,12 @@
+@@ -0,0 +1,15 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +
 +#ifndef _ASM_WASM_CACHE_H
@@ -1052,6 +1060,9 @@ new file mode 100644
 + */
 +#define L1_CACHE_SHIFT		(6)
 +#define L1_CACHE_BYTES		(1 << L1_CACHE_SHIFT)
++
++/* asm-generic/bitops/atomic.h (3.18) uses this on its SMP hash locks. */
++#define __lock_aligned		__attribute__((__aligned__(L1_CACHE_BYTES)))
 +
 +#endif /* _ASM_WASM_CACHE_H */
 diff --git a/arch/wasm/include/asm/cacheflush.h b/arch/wasm/include/asm/cacheflush.h
@@ -1097,7 +1108,7 @@ diff --git a/arch/wasm/include/asm/cmpxchg.h b/arch/wasm/include/asm/cmpxchg.h
 new file mode 100644
 --- /dev/null
 +++ b/arch/wasm/include/asm/cmpxchg.h
-@@ -0,0 +1,126 @@
+@@ -0,0 +1,142 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +
 +#ifndef _ASM_WASM_CMPXCHG_H
@@ -1222,6 +1233,22 @@ new file mode 100644
 +#define cmpxchg64_relaxed(ptr, o, n)	arch_cmpxchg64_local(ptr, o, n)
 +#define __cmpxchg(ptr, o, n, size)	arch_cmpxchg(ptr, o, n)
 +#define __xchg(x, ptr, size)		arch_xchg(ptr, x)
++
++/* 3.18's SMP code uses try_cmpxchg(), which updates *oldp on failure. */
++#ifndef try_cmpxchg
++#define try_cmpxchg(ptr, oldp, n) ({					\
++	__typeof__(*(ptr)) __old = *(oldp);				\
++	bool __ok = __atomic_compare_exchange_n((ptr), &__old,	\
++		(__typeof__(*(ptr)))(n), false,			\
++		__ATOMIC_SEQ_CST, __ATOMIC_RELAXED);			\
++	if (!__ok)							\
++		*(oldp) = __old;					\
++	__ok;								\
++})
++#endif
++#define try_cmpxchg_relaxed(ptr, oldp, n) try_cmpxchg(ptr, oldp, n)
++#define try_cmpxchg_acquire(ptr, oldp, n) try_cmpxchg(ptr, oldp, n)
++#define try_cmpxchg_release(ptr, oldp, n) try_cmpxchg(ptr, oldp, n)
 +
 +#endif /* _ASM_WASM_CMPXCHG_H */
 diff --git a/arch/wasm/include/asm/current.h b/arch/wasm/include/asm/current.h
@@ -1703,7 +1730,7 @@ diff --git a/arch/wasm/include/asm/irqflags.h b/arch/wasm/include/asm/irqflags.h
 new file mode 100644
 --- /dev/null
 +++ b/arch/wasm/include/asm/irqflags.h
-@@ -0,0 +1,98 @@
+@@ -0,0 +1,99 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +
 +#ifndef _ASM_WASM_IRQFLAGS_H
@@ -1733,6 +1760,7 @@ new file mode 100644
 +	*(volatile unsigned long *)&wasm_irq_flags = flags;
 +}
 +#else
++#include <linux/compiler.h>
 +#include <asm/asm.h>
 +
 +/*
@@ -3098,7 +3126,7 @@ new file mode 100644
 +/* This CPU only: a wider PTE needs no other CPU's flush (mm/tlb.c). */
 +void kw_flush_tlb_fix_spurious_fault(struct vm_area_struct *vma,
 +				     unsigned long addr);
-+#define flush_tlb_fix_spurious_fault(vma, address, ptep) \
++#define flush_tlb_fix_spurious_fault(vma, address) \
 +	kw_flush_tlb_fix_spurious_fault(vma, address)
 +#else
 +#define __HAVE_ARCH_PTEP_GET_AND_CLEAR
@@ -3435,7 +3463,7 @@ diff --git a/arch/wasm/include/asm/smp.h b/arch/wasm/include/asm/smp.h
 new file mode 100644
 --- /dev/null
 +++ b/arch/wasm/include/asm/smp.h
-@@ -0,0 +1,73 @@
+@@ -0,0 +1,75 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +
 +#ifndef _ASM_WASM_SMP_H
@@ -3455,6 +3483,8 @@ new file mode 100644
 +
 +void arch_send_call_function_ipi_mask(const struct cpumask *mask);
 +void arch_send_call_function_single_ipi(int cpu);
++int __cpu_disable(void);
++void __cpu_die(unsigned int cpu);
 +
 +/* process.c: tell this CPU's host which stacks will never run again. */
 +void kw_stack_drain(void);
@@ -3463,11 +3493,11 @@ new file mode 100644
 + * kernel/smp.c: wait for a cross-CPU call's answer (wait.c): spin for a
 + * while, then block until csd_unlock() kicks, an interrupt or a timeout.
 + */
-+void kw_csd_lock_wait(unsigned int *flags);
++void kw_csd_lock_wait(unsigned short *flags);
 +#define arch_csd_lock_wait kw_csd_lock_wait
-+void kw_csd_kick(unsigned int *flags);
++void kw_csd_kick(unsigned short *flags);
 +extern int kw_csd_sleepers;
-+static inline void arch_csd_unlocked(unsigned int *flags)
++static inline void arch_csd_unlocked(unsigned short *flags)
 +{
 +	/*
 +	 * Dekker with kw_csd_lock_wait(): smp_store_release() is a seq_cst
@@ -3513,7 +3543,7 @@ diff --git a/arch/wasm/include/asm/spinlock.h b/arch/wasm/include/asm/spinlock.h
 new file mode 100644
 --- /dev/null
 +++ b/arch/wasm/include/asm/spinlock.h
-@@ -0,0 +1,96 @@
+@@ -0,0 +1,107 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +
 +#ifndef _ASM_WASM_SPINLOCK_H
@@ -3540,7 +3570,7 @@ new file mode 100644
 + * turns 0 takes a ticket. arch_spin_is_contended() sees only tickets.
 + */
 +#include <linux/atomic.h>
-+#include <asm-generic/spinlock_types.h>
++#include <asm/spinlock_types.h>
 +
 +void kw_ticket_wait(arch_spinlock_t *lock, u16 ticket);
 +void kw_ticket_kick(arch_spinlock_t *lock);
@@ -3607,7 +3637,18 @@ new file mode 100644
 +}
 +#define arch_spin_is_contended arch_spin_is_contended
 +
++/* 3.18 generic spinlock/rwlock API expects these arch hooks. */
++#define arch_spin_lock_flags(lock, flags) arch_spin_lock(lock)
++#define arch_spin_unlock_wait(lock) \
++	do { while (arch_spin_is_locked(lock)) cpu_relax(); } while (0)
++
 +#include <asm/qrwlock.h>
++
++#define arch_read_lock_flags(lock, flags) arch_read_lock(lock)
++#define arch_write_lock_flags(lock, flags) arch_write_lock(lock)
++#define arch_spin_relax(lock) cpu_relax()
++#define arch_read_relax(lock) cpu_relax()
++#define arch_write_relax(lock) cpu_relax()
 +
 +#endif /* _ASM_WASM_SPINLOCK_H */
 diff --git a/arch/wasm/include/asm/spinlock_types.h b/arch/wasm/include/asm/spinlock_types.h
@@ -3891,7 +3932,7 @@ diff --git a/arch/wasm/include/asm/thread_info.h b/arch/wasm/include/asm/thread_
 new file mode 100644
 --- /dev/null
 +++ b/arch/wasm/include/asm/thread_info.h
-@@ -0,0 +1,99 @@
+@@ -0,0 +1,100 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +
 +#ifndef _ASM_WASM_THREAD_INFO_H
@@ -3988,7 +4029,8 @@ new file mode 100644
 +#endif
 +
 +#define _TIF_WORK_MASK		(_TIF_NEED_RESCHED | _TIF_SIGPENDING | \
-+				 _TIF_NOTIFY_RESUME | _TIF_NOTIFY_SIGNAL)
++				 _TIF_NOTIFY_RESUME | _TIF_NOTIFY_SIGNAL | \
++				 _TIF_KW_MOVE)
 +
 +#endif /* _ASM_WASM_THREAD_INFO_H */
 diff --git a/arch/wasm/include/asm/time.h b/arch/wasm/include/asm/time.h
@@ -5966,7 +6008,7 @@ new file mode 100644
 @@ -0,0 +1,31 @@
 +# SPDX-License-Identifier: GPL-2.0-only
 +
-+extra-y += vmlinux.lds
++extra-y += head.o vmlinux.lds
 +
 +obj-y += cpu.o
 +obj-y += dma.o
@@ -5980,7 +6022,7 @@ new file mode 100644
 +obj-y += random.o
 +obj-y += reboot.o
 +obj-y += setup.o
-+obj-$(CONFIG_SMP) += smp.o wait.o
++obj-$(CONFIG_SMP) += bitops.o smp.o wait.o
 +obj-y += signal.o
 +obj-y += sync.o
 +obj-y += sys.o
@@ -6032,6 +6074,26 @@ new file mode 100644
 +	DEFINE(THREAD_STACK_START,
 +	       ALIGN_DOWN(THREAD_SIZE - sizeof(struct pt_regs), STACK_ALIGN));
 +}
+diff --git a/arch/wasm/kernel/bitops.c b/arch/wasm/kernel/bitops.c
+new file mode 100644
+--- /dev/null
++++ b/arch/wasm/kernel/bitops.c
+@@ -0,0 +1,15 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * SMP: the hash of locks behind asm-generic/bitops/atomic.h's
++ * test_and_set_bit()/clear_bit() on 3.18.
++ */
++
++#include <linux/types.h>
++#include <asm/spinlock_types.h>
++#include <asm/cache.h>
++
++#define ATOMIC_HASH_SIZE 4
++
++arch_spinlock_t __atomic_hash[ATOMIC_HASH_SIZE] __lock_aligned = {
++	[0 ... ATOMIC_HASH_SIZE - 1] = __ARCH_SPIN_LOCK_UNLOCKED,
++};
 diff --git a/arch/wasm/kernel/cpu.c b/arch/wasm/kernel/cpu.c
 new file mode 100644
 --- /dev/null
@@ -8301,7 +8363,7 @@ diff --git a/arch/wasm/kernel/process.c b/arch/wasm/kernel/process.c
 new file mode 100644
 --- /dev/null
 +++ b/arch/wasm/kernel/process.c
-@@ -0,0 +1,523 @@
+@@ -0,0 +1,536 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +/*
 + * Tasks and context switching.
@@ -8460,9 +8522,21 @@ new file mode 100644
 +	return 0;
 +}
 +
++static int kw_move_open(struct inode *inode, struct file *file)
++{
++	return single_open(file, kw_move_show, NULL);
++}
++
++static const struct file_operations kw_move_fops = {
++	.open		= kw_move_open,
++	.read		= seq_read,
++	.llseek		= seq_lseek,
++	.release	= single_release,
++};
++
 +static int __init kw_move_proc_init(void)
 +{
-+	proc_create_single("kwmove", 0444, NULL, kw_move_show);
++	proc_create("kwmove", 0444, NULL, &kw_move_fops);
 +	return 0;
 +}
 +fs_initcall(kw_move_proc_init);
@@ -8548,11 +8622,12 @@ new file mode 100644
 +{
 +	struct task_struct *p = current;
 +
++	p->thread.movable = 1;
 +	if (!sched_stay_release(dest)) {
++		p->thread.movable = 0;
 +		schedule();
 +		return;
 +	}
-+	p->thread.movable = 1;
 +	schedule();
 +	/* Not switched out, or switched in again on this CPU: held again. */
 +	p->thread.movable = 0;
@@ -8599,7 +8674,7 @@ new file mode 100644
 + */
 +void arch_stay_move_to(struct task_struct *p, int cpu)
 +{
-+	if (p->flags & (PF_KTHREAD | PF_USER_WORKER))
++	if (p->flags & PF_KTHREAD)
 +		return;
 +	p->thread.move_to = cpu + 1;
 +	set_tsk_thread_flag(p, TIF_KW_MOVE);
@@ -8633,7 +8708,7 @@ new file mode 100644
 +{
 +	if (p->flags & PF_KTHREAD)
 +		return p == current && p->thread.restart_fn;
-+	return !(p->flags & PF_USER_WORKER);
++	return true;
 +}
 +
 +void arch_stay_move(struct task_struct *p)
@@ -9610,7 +9685,7 @@ diff --git a/arch/wasm/kernel/smp.c b/arch/wasm/kernel/smp.c
 new file mode 100644
 --- /dev/null
 +++ b/arch/wasm/kernel/smp.c
-@@ -0,0 +1,314 @@
+@@ -0,0 +1,332 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * SMP: one instance of the kernel module per CPU, each in its own host
@@ -9690,7 +9765,7 @@ new file mode 100644
 +	for_each_present_cpu(cpu) {
 +		if (cpu_online(cpu))
 +			continue;
-+		ret = cpu_device_up(get_cpu_device(cpu));
++		ret = cpu_up(cpu);
 +		if (ret)
 +			pr_warn("smp: CPU%u did not come up (%d)\n", cpu, ret);
 +	}
@@ -9757,7 +9832,7 @@ new file mode 100644
 +
 +	for (cpu = 1; cpu < n; cpu++) {
 +		/* kwemu's state (KW_CPU_SIZE, 9 MiB) for each further CPU. */
-+		kw_cpus[cpu] = memblock_alloc_raw(KW_CPU_SIZE, SMP_CACHE_BYTES);
++		kw_cpus[cpu] = (void *)memblock_alloc(KW_CPU_SIZE, SMP_CACHE_BYTES);
 +		if (!kw_cpus[cpu]) {
 +			pr_warn("smp: no memory for CPU%d's kwemu state\n", cpu);
 +			break;
@@ -9784,14 +9859,14 @@ new file mode 100644
 +{
 +	int ret;
 +
-+	tidle->thread_info.cpu = cpu;
++	task_thread_info(tidle)->cpu = cpu;
 +	ret = wasm_cpu_start(cpu, tidle);
 +	if (ret) {
 +		pr_crit("CPU%u: the host cannot start it (%d)\n", cpu, ret);
 +		return ret;
 +	}
 +	/* The host starts a thread and instantiates the module: give it time. */
-+	wait_for_completion_timeout(&cpu_running, secs_to_jiffies(30));
++	wait_for_completion_timeout(&cpu_running, msecs_to_jiffies(30000));
 +	if (!cpu_online(cpu)) {
 +		pr_crit("CPU%u: failed to come online\n", cpu);
 +		return -EIO;
@@ -9816,7 +9891,7 @@ new file mode 100644
 +	current->thread.stack_cpu = cpu;
 +	kw_cpu_start();
 +
-+	mmgrab(mm);
++	atomic_inc(&mm->mm_count);
 +	current->active_mm = mm;
 +
 +	notify_cpu_starting(cpu);
@@ -9825,7 +9900,7 @@ new file mode 100644
 +	complete(&cpu_running);
 +
 +	local_irq_enable();
-+	cpu_startup_entry(CPUHP_AP_ONLINE_IDLE);
++	cpu_startup_entry(CPUHP_ONLINE);
 +}
 +
 +#ifdef CONFIG_KW_PARK
@@ -9850,6 +9925,25 @@ new file mode 100644
 +void arch_smp_send_reschedule(int cpu)
 +{
 +	kw_irq_raise(cpu, BIT(KW_IPI_RESCHEDULE));
++}
++
++void smp_send_reschedule(int cpu)
++{
++	arch_smp_send_reschedule(cpu);
++}
++
++void __init smp_prepare_boot_cpu(void)
++{
++}
++
++/* CPU hotplug is on for the scheduler's CPU_ONLINE notifiers; offlining is not supported. */
++int __cpu_disable(void)
++{
++	return 0;
++}
++
++void __cpu_die(unsigned int cpu)
++{
 +}
 +
 +void arch_send_call_function_single_ipi(int cpu)
@@ -9922,8 +10016,7 @@ new file mode 100644
 +	while (num_online_cpus() > 1 && timeout--)
 +		udelay(1);
 +	if (num_online_cpus() > 1)
-+		pr_warn("smp: failed to stop secondary CPUs %*pbl\n",
-+			cpumask_pr_args(cpu_online_mask));
++		pr_warn("smp: failed to stop secondary CPUs\n");
 +}
 diff --git a/arch/wasm/kernel/sync.c b/arch/wasm/kernel/sync.c
 new file mode 100644
@@ -10241,7 +10334,7 @@ diff --git a/arch/wasm/kernel/traps.c b/arch/wasm/kernel/traps.c
 new file mode 100644
 --- /dev/null
 +++ b/arch/wasm/kernel/traps.c
-@@ -0,0 +1,344 @@
+@@ -0,0 +1,354 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +/*
 + * User mode: the "return to user" path of every user task is a loop around
@@ -10330,9 +10423,19 @@ new file mode 100644
 +		work = READ_ONCE(current_thread_info()->flags) & _TIF_WORK_MASK;
 +		if (!work)
 +			break;
++#ifdef CONFIG_SMP
++		if (work & _TIF_KW_MOVE) {
++			clear_thread_flag(TIF_KW_MOVE);
++			kw_exit_to_user_move();
++		} else
++#endif
 +		if (work & _TIF_NEED_RESCHED) {
 +			clear_thread_flag(TIF_NEED_RESCHED);
++#ifdef CONFIG_SMP
++			kw_exit_to_user_schedule();
++#else
 +			schedule();
++#endif
 +		} else if (work & _TIF_SIGPENDING) {
 +			arch_do_signal_or_restart(regs);
 +		} else if (work & _TIF_NOTIFY_SIGNAL) {
@@ -10784,7 +10887,7 @@ diff --git a/arch/wasm/kernel/wait.c b/arch/wasm/kernel/wait.c
 new file mode 100644
 --- /dev/null
 +++ b/arch/wasm/kernel/wait.c
-@@ -0,0 +1,270 @@
+@@ -0,0 +1,272 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * SMP: how a CPU waits for another. A guest CPU is a host thread that the
@@ -11023,22 +11126,24 @@ new file mode 100644
 +}
 +EXPORT_SYMBOL(kw_steal_wait);
 +
++#define KW_CSD_FLAG_LOCK 0x01
++
 +static bool kw_csd_busy(void *key, unsigned long arg)
 +{
-+	return __atomic_load_n((unsigned int *)key, __ATOMIC_SEQ_CST) & CSD_FLAG_LOCK;
++	return __atomic_load_n((unsigned short *)key, __ATOMIC_SEQ_CST) & KW_CSD_FLAG_LOCK;
 +}
 +
-+/* Until CSD_FLAG_LOCK is clear; the caller acquires afterwards. */
-+void kw_csd_lock_wait(unsigned int *flags)
++/* Until the CSD lock bit is clear; the caller acquires afterwards. */
++void kw_csd_lock_wait(unsigned short *flags)
 +{
 +	struct kw_spin s = { 0, 0 };
 +
-+	while (READ_ONCE(*flags) & CSD_FLAG_LOCK)
++	while (READ_ONCE(*flags) & KW_CSD_FLAG_LOCK)
 +		if (kw_spun_out(&s))
 +			kw_block_on(&kw_csd_waiting, &kw_csd_sleepers, flags, kw_csd_busy, 0);
 +}
 +
-+void kw_csd_kick(unsigned int *flags)
++void kw_csd_kick(unsigned short *flags)
 +{
 +	kw_kick(&kw_csd_waiting, flags);
 +}
@@ -12279,7 +12384,7 @@ new file mode 100644
 +	cpumask_clear(&wait);
 +	for_each_cpu(cpu, mask ?: cpu_online_mask) {
 +		if (cpu != self && !kw_flush_later(cpu))
-+			__cpumask_set_cpu(cpu, &wait);
++			cpumask_set_cpu(cpu, &wait);
 +	}
 +	if (!cpumask_empty(&wait))
 +		smp_call_function_many(&wait, kw_flush_local, f, true);

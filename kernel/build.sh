@@ -390,7 +390,14 @@ build_kernel() {
 		[ "$ksrc/arch/wasm/configs/$f" -nt "$out/.config" ] && stale=1
 	done
 	if [ -n "$stale" ]; then
-		"${make_cmd[@]}" "${frags[@]}"
+		"${make_cmd[@]}" "${frags[0]}"
+		if [ ${#frags[@]} -gt 1 ]; then
+			# 3.18 kbuild does not merge extra config fragments itself.
+			local mf=()
+			for f in "${frags[@]:1}"; do mf+=("$ksrc/arch/wasm/configs/$f"); done
+			(cd "$ksrc" && ARCH=wasm scripts/kconfig/merge_config.sh -m -O "$out" "$out/.config" "${mf[@]}") || exit 1
+			"${make_cmd[@]}" olddefconfig
+		fi
 		# Partial series during the 6.18 backport do not have every driver
 		# option of kw_defconfig yet; KW_SKIP_CHECK_CONFIG=1 skips the check.
 		if [ "${KW_SKIP_CHECK_CONFIG:-0}" != 1 ]; then
