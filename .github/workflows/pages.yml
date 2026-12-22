@@ -1,0 +1,72 @@
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - run: pnpm install --frozen-lockfile
+
+      # The upstream release mirror returns 403 and GitHub release URLs are
+      # not CORS-enabled, so stage the release assets in vendor/build and let
+      # the build read them as a local build (KW_LOCAL=1).
+      - name: Fetch kernel, distro and renderer assets
+        run: |
+          set -euo pipefail
+          TAG=v0.3.0-261211-8c60aa6
+          BASE=https://github.com/pithings/unkernel/releases/download/$TAG
+          mkdir -p vendor/build/bundle vendor/build/distro vendor/build/gl-wasm vendor/build/vk
+          curl -fsSL "$BASE/unkernel-smp.wasm" -o vendor/build/bundle/unkernel.wasm
+          curl -fsSL "$BASE/alpine.erofs"     -o vendor/build/distro/alpine.erofs
+          curl -fsSL "$BASE/debian.erofs"     -o vendor/build/distro/debian.erofs
+          curl -fsSL "$BASE/distros.json"     -o vendor/build/distro/distros.json
+          curl -fsSL "$BASE/virgl.mjs"        -o vendor/build/gl-wasm/virgl.mjs
+          curl -fsSL "$BASE/virgl.wasm"       -o vendor/build/gl-wasm/virgl.wasm
+          curl -fsSL "$BASE/kwvk-naga.wasm"   -o vendor/build/vk/kwvk-naga.wasm
+
+      - name: Build static site
+        env:
+          KW_LOCAL: "1"
+          NITRO_PRESET: github-pages
+        run: |
+          pnpm build:web
+          echo uk.lodolite.studio > web/.output/public/CNAME
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web/.output/public
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
