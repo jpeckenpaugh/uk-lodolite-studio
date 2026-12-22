@@ -44,13 +44,14 @@ jobs:
           cp /tmp/package/dist/unkernel.wasm vendor/build/bundle/unkernel.wasm
           curl -fsSL "$BASE/alpine.erofs"     -o vendor/build/distro/alpine.erofs
           curl -fsSL "$BASE/debian.erofs"     -o vendor/build/distro/debian.erofs
-          # LibreELEC (Kodi) while the release carries it; an older release's
-          # page still builds, with the start menu listing Alpine and Debian.
-          if curl -fsSL "$BASE/libreelec.erofs" -o vendor/build/distro/libreelec.erofs; then
+          # LibreELEC (Kodi) image: published on the fork release (the image
+          # is kernel-independent, shared by the Linux 7.3 and 6.18 catalogs).
+          LIBREELEC_BASE=https://github.com/jpeckenpaugh/uk-lodolite-studio/releases/download/libreelec-v0.1
+          if curl -fsSL "$LIBREELEC_BASE/libreelec.erofs" -o vendor/build/distro/libreelec.erofs; then
             echo "including libreelec.erofs (Kodi)"
           else
             rm -f vendor/build/distro/libreelec.erofs
-            echo "::warning::release $TAG has no libreelec.erofs; the start menu omits Kodi until the next release"
+            echo "::warning::release libreelec-v0.1 assets unavailable; the start menu omits Kodi"
           fi
           curl -fsSL "$BASE/distros.json"     -o vendor/build/distro/distros.json
           curl -fsSL "$BASE/virgl.mjs"        -o vendor/build/gl-wasm/virgl.mjs
