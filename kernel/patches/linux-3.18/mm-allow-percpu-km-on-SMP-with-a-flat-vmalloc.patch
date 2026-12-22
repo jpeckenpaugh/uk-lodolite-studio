@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pooya Parsa <pooya@pi0.io>
+Date: Mon, 16 Nov 2026 16:06:57 +0000
+Subject: [PATCH] mm: allow percpu-km on SMP with a flat vmalloc
+
+An architecture whose vmalloc returns directly mapped memory
+(VMALLOC_FLAT) cannot vmap() the scattered pages that percpu-vm maps
+into each chunk. percpu-km allocates every chunk as one contiguous
+block instead and only needs a single group, which a UMA machine has.
+Let such an SMP architecture use it.
+
+Adapted to 3.18: only the Kconfig gate is needed. 3.18's percpu-km
+allocates chunks with alloc_pages(GFP_KERNEL, order), which can already
+reclaim and compact under pcpu_alloc_mutex, so the 6.18/7.3
+alloc_contig_pages() fallback (and its pcpu_alloc_mutex/GFP_NOIO
+machinery, none of which exists here) is not carried over.
+
+Signed-off-by: Pooya Parsa <pooya@pi0.io>
+---
+ mm/Kconfig | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/mm/Kconfig b/mm/Kconfig
+--- a/mm/Kconfig
++++ b/mm/Kconfig
+@@ -452,10 +452,12 @@ config VMALLOC_FLAT
+ 	bool
+ 
+ #
+-# UP and nommu archs use km based percpu allocator
++# UP and nommu archs use km based percpu allocator, and so do SMP archs
++# whose vmalloc returns directly mapped memory (VMALLOC_FLAT), which cannot
++# vmap() the scattered pages percpu-vm needs.
+ #
+ config NEED_PER_CPU_KM
+-	depends on !SMP
++	depends on !SMP || !MMU || VMALLOC_FLAT
+ 	bool
+ 	default y
+ 

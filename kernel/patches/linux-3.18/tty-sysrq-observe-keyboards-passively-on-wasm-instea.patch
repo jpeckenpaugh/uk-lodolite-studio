@@ -1,0 +1,108 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pooya Parsa <pooya@pi0.io>
+Date: Sun, 15 Nov 2026 10:16:10 +0000
+Subject: [PATCH] tty: sysrq: observe keyboards passively on wasm instead of
+ opening them
+
+With MAGIC_SYSRQ, sysrq's input handler connects to every device with
+KEY_LEFTALT and opens it. The open of the kwinput keyboard is what tells
+the host that a program reads it (wasm_driver_input_state()), and the
+host then sends its key presses to the keyboard instead of the console,
+so from boot the keyboard looked open with nobody reading it, and the
+page would have sent every keystroke to evdev.
+
+Make the handler a passive observer on wasm: it still sees the events of
+a keyboard that something else (evdev) has open, so Alt-SysRq works
+while a program reads the keyboard, but it no longer starts the device.
+There is no VT keyboard here, and the host queues no keys for a closed
+device, so sysrq loses nothing. /proc/sysrq-trigger is unchanged.
+
+A default enable mask of 0 would not do: the handler is registered again
+as soon as kernel.sysrq is set non-zero, which systemd's 50-default.conf
+(kernel.sysrq = 16) and Ubuntu's 10-magic-sysrq.conf do.
+
+Adapted to 3.18: the input core has no passive_observer flag yet. Add it
+to struct input_handler, let input_pass_values() deliver events to
+unopened handles whose handler is a passive observer, and skip
+input_open_device()/input_close_device() for them in sysrq.
+
+Signed-off-by: Pooya Parsa <pooya@pi0.io>
+---
+ drivers/input/input.c |  3 ++-
+ drivers/tty/sysrq.c   | 21 ++++++++++++++++-----
+ include/linux/input.h |  1 +
+ 3 files changed, 19 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/input/input.c b/drivers/input/input.c
+--- a/drivers/input/input.c
++++ b/drivers/input/input.c
+@@ -143,7 +143,8 @@ static void input_pass_values(struct input_dev *dev,
+ 		count = input_to_handler(handle, vals, count);
+ 	} else {
+ 		list_for_each_entry_rcu(handle, &dev->h_list, d_node)
+-			if (handle->open)
++			if (handle->open ||
++			    handle->handler->passive_observer)
+ 				count = input_to_handler(handle, vals, count);
+ 	}
+ 
+diff --git a/drivers/tty/sysrq.c b/drivers/tty/sysrq.c
+--- a/drivers/tty/sysrq.c
++++ b/drivers/tty/sysrq.c
+@@ -897,10 +897,13 @@ static int sysrq_connect(struct input_handler *handler,
+ 		goto err_free;
+ 	}
+ 
+-	error = input_open_device(&sysrq->handle);
+-	if (error) {
+-		pr_err("Failed to open input device, error %d\n", error);
+-		goto err_unregister;
++	if (!handler->passive_observer) {
++		error = input_open_device(&sysrq->handle);
++		if (error) {
++			pr_err("Failed to open input device, error %d\n",
++				error);
++			goto err_unregister;
++		}
+ 	}
+ 
+ 	return 0;
+@@ -916,7 +919,8 @@ static void sysrq_disconnect(struct input_handle *handle)
+ {
+ 	struct sysrq_state *sysrq = handle->private;
+ 
+-	input_close_device(handle);
++	if (!handle->handler->passive_observer)
++		input_close_device(handle);
+ 	cancel_work_sync(&sysrq->reinject_work);
+ 	del_timer_sync(&sysrq->keyreset_timer);
+ 	input_unregister_handle(handle);
+@@ -938,10 +942,17 @@ static const struct input_device_id sysrq_ids[] = {
+ 	{ },
+ };
+ 
++/*
++ * On wasm the keyboards are the host's (kwinput, no VT): opening one tells
++ * the host that a program reads it, and the host then sends its key presses
++ * there instead of to the console. So only watch keyboards that something
++ * else opened; Alt-SysRq still works while a program reads the keyboard.
++ */
+ static struct input_handler sysrq_handler = {
+ 	.filter		= sysrq_filter,
+ 	.connect	= sysrq_connect,
+ 	.disconnect	= sysrq_disconnect,
++	.passive_observer = IS_ENABLED(CONFIG_WASM),
+ 	.name		= "sysrq",
+ 	.id_table	= sysrq_ids,
+ };
+diff --git a/include/linux/input.h b/include/linux/input.h
+--- a/include/linux/input.h
++++ b/include/linux/input.h
+@@ -293,6 +293,7 @@ struct input_handler {
+ 	int (*connect)(struct input_handler *handler, struct input_dev *dev, const struct input_device_id *id);
+ 	void (*disconnect)(struct input_handle *handle);
+ 	void (*start)(struct input_handle *handle);
++	bool passive_observer;
+ 
+ 	bool legacy_minors;
+ 	int minor;
