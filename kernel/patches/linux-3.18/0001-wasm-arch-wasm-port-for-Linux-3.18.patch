@@ -25,7 +25,7 @@ Subject: [PATCH] wasm: arch/wasm port for Linux 3.18
  arch/wasm/include/asm/elf.h               |   71 ++
  arch/wasm/include/asm/entry-common.h      |   39 +
  arch/wasm/include/asm/entry.h             |   24 +
- arch/wasm/include/asm/futex.h             |   88 ++
+ arch/wasm/include/asm/futex.h             |   87 ++
  arch/wasm/include/asm/hwcap.h             |   25 +
  arch/wasm/include/asm/io.h                |   28 +
  arch/wasm/include/asm/irq.h               |   62 +
@@ -122,7 +122,7 @@ Subject: [PATCH] wasm: arch/wasm port for Linux 3.18
  arch/wasm/mm/init.c                       |   79 ++
  arch/wasm/mm/sigpage.c                    |   64 ++
  arch/wasm/mm/tlb.c                        |  397 +++++++
- 118 files changed, 11714 insertions(+)
+ 118 files changed, 11713 insertions(+)
  create mode 100644 arch/wasm/Kbuild
  create mode 100644 arch/wasm/Kconfig
  create mode 100644 arch/wasm/Kconfig.debug
@@ -1487,7 +1487,7 @@ diff --git a/arch/wasm/include/asm/futex.h b/arch/wasm/include/asm/futex.h
 new file mode 100644
 --- /dev/null
 +++ b/arch/wasm/include/asm/futex.h
-@@ -0,0 +1,88 @@
+@@ -0,0 +1,87 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +#ifndef _ASM_WASM_FUTEX_H
 +#define _ASM_WASM_FUTEX_H
@@ -1519,7 +1519,7 @@ new file mode 100644
 +	int cmp = (encoded_op >> 24) & 15;
 +	int oparg = (int)(encoded_op << 8) >> 20;
 +	int cmparg = (int)(encoded_op << 20) >> 20;
-+	u32 *p, old, new;
++	u32 *p, old;
 +	int ret = 0;
 +
 +	if (!access_ok(VERIFY_WRITE, uaddr, sizeof(u32)))
@@ -1530,25 +1530,24 @@ new file mode 100644
 +
 +	switch (op) {
 +	case FUTEX_OP_SET:
-+		new = oparg;
++		old = __atomic_exchange_n(p, oparg, __ATOMIC_SEQ_CST);
 +		break;
 +	case FUTEX_OP_ADD:
-+		new = READ_ONCE(*p) + oparg;
++		old = __atomic_fetch_add(p, oparg, __ATOMIC_SEQ_CST);
 +		break;
 +	case FUTEX_OP_OR:
-+		new = READ_ONCE(*p) | oparg;
++		old = __atomic_fetch_or(p, oparg, __ATOMIC_SEQ_CST);
 +		break;
 +	case FUTEX_OP_ANDN:
-+		new = READ_ONCE(*p) & ~oparg;
++		old = __atomic_fetch_and(p, ~oparg, __ATOMIC_SEQ_CST);
 +		break;
 +	case FUTEX_OP_XOR:
-+		new = READ_ONCE(*p) ^ oparg;
++		old = __atomic_fetch_xor(p, oparg, __ATOMIC_SEQ_CST);
 +		break;
 +	default:
 +		ret = -ENOSYS;
 +		goto out;
 +	}
-+	old = __atomic_exchange_n(p, new, __ATOMIC_SEQ_CST);
 +	switch (cmp) {
 +	case FUTEX_OP_CMP_EQ:
 +		ret = (old == cmparg);
