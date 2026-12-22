@@ -32,7 +32,7 @@ Signed-off-by: Pooya Parsa <pooya@pi0.io>
 diff --git a/drivers/net/Kconfig b/drivers/net/Kconfig
 --- a/drivers/net/Kconfig
 +++ b/drivers/net/Kconfig
-@@ -56,6 +56,14 @@ config BONDING
+@@ -57,6 +57,14 @@ config BONDING
  	  To compile this driver as a module, choose M here: the module
  	  will be called bonding.
  

@@ -20,7 +20,7 @@ waits long enough for someone to want to kill it.
 diff --git a/drivers/gpu/drm/virtio/virtgpu_ioctl.c b/drivers/gpu/drm/virtio/virtgpu_ioctl.c
 --- a/drivers/gpu/drm/virtio/virtgpu_ioctl.c
 +++ b/drivers/gpu/drm/virtio/virtgpu_ioctl.c
-@@ -468,8 +468,16 @@ static int virtio_gpu_get_caps_ioctl(struct drm_device *dev,
+@@ -463,8 +463,16 @@ static int virtio_gpu_get_caps_ioctl(struct drm_device *dev,
  	virtio_gpu_notify(vgdev);
  
  copy_exit:

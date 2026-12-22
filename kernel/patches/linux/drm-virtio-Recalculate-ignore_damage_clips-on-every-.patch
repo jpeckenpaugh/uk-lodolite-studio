@@ -23,7 +23,7 @@ Link: https://patch.msgid.link/20260903211914.1109100-3-lyude@redhat.com
 diff --git a/drivers/gpu/drm/virtio/virtgpu_plane.c b/drivers/gpu/drm/virtio/virtgpu_plane.c
 --- a/drivers/gpu/drm/virtio/virtgpu_plane.c
 +++ b/drivers/gpu/drm/virtio/virtgpu_plane.c
-@@ -116,8 +116,8 @@ static int virtio_gpu_plane_atomic_check(struct drm_plane *plane,
+@@ -114,8 +114,8 @@ static int virtio_gpu_plane_atomic_check(struct drm_plane *plane,
  	 * has changed since the last plane update (page-flip). In this case, a
  	 * full plane update should happen because uploads are done per-buffer.
  	 */

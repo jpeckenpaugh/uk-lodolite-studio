@@ -29,7 +29,7 @@ Link: https://patch.msgid.link/20260903211914.1109100-2-lyude@redhat.com
 diff --git a/drivers/gpu/drm/virtio/virtgpu_plane.c b/drivers/gpu/drm/virtio/virtgpu_plane.c
 --- a/drivers/gpu/drm/virtio/virtgpu_plane.c
 +++ b/drivers/gpu/drm/virtio/virtgpu_plane.c
-@@ -104,6 +104,7 @@ static int virtio_gpu_plane_atomic_check(struct drm_plane *plane,
+@@ -102,6 +102,7 @@ static int virtio_gpu_plane_atomic_check(struct drm_plane *plane,
  										 plane);
  	struct drm_plane_state *old_plane_state = drm_atomic_get_old_plane_state(state,
  										 plane);
@@ -37,7 +37,7 @@ diff --git a/drivers/gpu/drm/virtio/virtgpu_plane.c b/drivers/gpu/drm/virtio/vir
  	bool is_cursor = plane->type == DRM_PLANE_TYPE_CURSOR;
  	struct drm_crtc_state *crtc_state;
  	int ret;
-@@ -114,10 +115,13 @@ static int virtio_gpu_plane_atomic_check(struct drm_plane *plane,
+@@ -112,10 +113,13 @@ static int virtio_gpu_plane_atomic_check(struct drm_plane *plane,
  	/*
  	 * Ignore damage clips if the framebuffer attached to the plane's state
  	 * has changed since the last plane update (page-flip). In this case, a
