@@ -284,6 +284,19 @@ for m in dev proc sys run; do mount --move /$m /mnt/$m; done
 mount -t tmpfs -o mode=1777,nosuid,nodev tmpfs /mnt/tmp
 mkdir -p /mnt/run/kw-lower
 if ! cd /mnt || ! pivot_root . run/kw-lower; then
+	cd /mnt
+	# Linux 6.x refuses pivot_root when the current root is the initramfs
+	# rootfs (EINVAL). Keep the old root reachable at /run/kw-lower with a
+	# bind mount and chroot into the overlay instead; 7.x does the pivot.
+	if mount --bind / /mnt/run/kw-lower 2>/dev/null; then
+		# The upper/work tmpfs (/kw/tmp) is a submount of the old root; a plain
+		# bind does not carry it, and the build scripts reach it through
+		# /run/kw-lower/kw/tmp/upper.
+		mountpoint -q /kw/tmp && mount --bind /kw/tmp /mnt/run/kw-lower/kw/tmp 2>/dev/null
+		export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+		[ ! -x /usr/local/sbin/kw-init ] || exec chroot . /usr/local/sbin/kw-init
+		exec chroot . /sbin/init
+	fi
 	cd /
 	for m in dev proc sys run; do mount --move /mnt/$m /$m; done
 	[ -z "$data" ] || mount --move /mnt/data /data
