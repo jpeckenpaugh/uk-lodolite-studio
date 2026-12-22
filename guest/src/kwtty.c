@@ -206,6 +206,7 @@
 #define LINE_SKIP	4096		/* REPLAY: how far to look for a line start */
 #define JIGGLE_MS	150		/* ATTACH: between the two sizes of a redraw */
 #define HANDOVER_MS	5000		/* ATTACH: for the session to take the connection */
+#define CHILD_POLL_MS	50		/* without pidfd_open: how often to reap the program */
 
 static unsigned int get16(const unsigned char *p)
 {
@@ -632,6 +633,21 @@ static void default_signals(void)
 	sigprocmask(SIG_SETMASK, &none, NULL);
 }
 
+/* close_range is 5.9+: on older kernels (3.18) close the descriptors one
+ * by one instead. */
+static void close_from(int low)
+{
+	struct rlimit rl;
+	unsigned long max = 4096;
+
+	if (syscall(SYS_close_range, low, ~0U, 0) == 0 || errno != ENOSYS)
+		return;
+	if (!getrlimit(RLIMIT_NOFILE, &rl) && rl.rlim_cur < max)
+		max = (unsigned long)rl.rlim_cur;
+	for (int fd = low; fd < (int)max; fd++)
+		close(fd);
+}
+
 /* The program, in the child: the pty or the pipes are its stdio already. */
 static void __attribute__((noreturn))
 shell_child(int ep, const struct account *a, const char *file, char **argv, char **env)
@@ -655,7 +671,7 @@ shell_child(int ep, const struct account *a, const char *file, char **argv, char
 	if (ep != 3 && dup3(ep, 3, O_CLOEXEC) == 3)
 		ep = 3;
 	if (ep == 3)
-		syscall(SYS_close_range, 4, ~0U, 0);
+		close_from(4);
 	/* execvp looks file up in the PATH of the environment it gets. */
 	environ = env;
 	execvp(file, argv);
@@ -900,10 +916,15 @@ static void __attribute__((noreturn)) end_session(void)
 	if (x.lfd >= 0)
 		close(x.lfd);
 	if (!x.reaped) {
-		struct pollfd pf = { .fd = x.pfd, .events = POLLIN };
+		if (x.pfd >= 0) {
+			struct pollfd pf = { .fd = x.pfd, .events = POLLIN };
 
-		if (poll(&pf, 1, HANGUP_MS) > 0)
+			if (poll(&pf, 1, HANGUP_MS) > 0)
+				waitpid(x.pid, NULL, WNOHANG);
+		} else {
+			usleep(HANGUP_MS * 1000);
 			waitpid(x.pid, NULL, WNOHANG);
+		}
 	}
 	_exit(0);
 }
@@ -1450,6 +1471,8 @@ static void __attribute__((noreturn)) session_loop(void)
 		if (!x.reaped) {
 			p[4].fd = x.pfd;
 			p[4].events = POLLIN;
+			if (x.pfd < 0)
+				min_timeout(&timeout, CHILD_POLL_MS);
 		}
 		if (poll(p, 6, timeout) < 0) {
 			if (errno == EINTR)
@@ -1465,13 +1488,14 @@ static void __attribute__((noreturn)) session_loop(void)
 			if (p[0].revents & POLLHUP || (p[0].revents & POLLRDHUP && !sread))
 				end_session();
 		}
-		if (p[4].revents) {
+		if (p[4].revents || (!x.reaped && x.pfd < 0)) {
 			pid_t r = waitpid(x.pid, &x.status, WNOHANG);
 
 			if (r == x.pid || (r < 0 && errno == ECHILD)) {
 				x.reaped = 1;
 				x.quiet_at = now_ms();
-				close(x.pfd);
+				if (x.pfd >= 0)
+					close(x.pfd);
 			}
 		}
 		/* One output per frame; take turns, so neither starves the other. */
@@ -1926,9 +1950,13 @@ static void __attribute__((noreturn)) session(int s)
 	x.pfd = syscall(SYS_pidfd_open, x.pid, 0);
 	if (x.pfd < 0) {
 		e = errno;
-		kill(x.pid, SIGKILL);
-		waitpid(x.pid, NULL, 0);
-		refuse(s, "pidfd_open: %s", strerror(e));
+		if (e != ENOSYS) {
+			kill(x.pid, SIGKILL);
+			waitpid(x.pid, NULL, 0);
+			refuse(s, "pidfd_open: %s", strerror(e));
+		}
+		/* 3.18 has no pidfd_open: session_loop polls waitpid instead. */
+		x.pfd = -1;
 	}
 	if (x.m >= 0)
 		ioctl(x.m, TIOCGPTN, &pts);
