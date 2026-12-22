@@ -1,0 +1,232 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pooya Parsa <pooya@pi0.io>
+Date: Sun, 15 Nov 2026 10:16:10 +0000
+Subject: [PATCH] wasm: add kw_defconfig
+
+kw_defconfig, the configuration unkernel builds, and kw_smp.config, the
+fragment merged over it for the SMP kernel (make kw_defconfig
+kw_smp.config: SMP, NR_CPUS 16).
+
+kw_defconfig is a hand-written list of explicit choices, never
+savedefconfig output: Kconfig drops options whose dependencies are not
+met without a word, so check .config after a change. Its comments say
+why each group is there: no modules, the hvc console, the host devices
+(kwblk, kwnet, kwfb, kwinput, kwsnd, kwvsock, kwshm, kwvirtio with
+virtio-gpu), what systemd and container tools probe for (cgroup2,
+namespaces, seccomp filters, fanotify, autofs), the file systems of the
+root (ext4, erofs with zstd, overlayfs, 9p over a file descriptor, FUSE),
+read-only images (squashfs with all its compressors, erofs with
+microLZMA), other systems' disk images (FAT, exFAT, iso9660 with Joliet
+and zisofs),
+Docker's IPv4 bridge (BRIDGE, and nf_tables with the xtables
+compatibility layer for iptables-nft's filter, conntrack and NAT rules;
+the netdev hooks, SCTP tracking and IGMP snooping that come with them by
+default stay off, and the conntrack hash table has a fixed 1024 buckets
+instead of a size from RAM), and what DRM would bring along for hardware
+displays, which stays off.
+
+FRAME_WARN=3072: snmp_seq_show() (net/ipv4/proc.c) has a 2304-byte
+frame. On wasm, clang passes variadic arguments in a buffer on the
+shadow stack and gives each call site its own 16-byte slot, which stack
+colouring never merges; snmp_seq_show() unrolls into 129 seq_printf()
+calls.
+
+Signed-off-by: Pooya Parsa <pooya@pi0.io>
+---
+ arch/wasm/configs/kw_defconfig  | 289 ++++++++++++++++++++++++++++++++
+ arch/wasm/configs/kw_smp.config |  47 ++++++
+ 2 files changed, 336 insertions(+)
+ create mode 100644 arch/wasm/configs/kw_defconfig
+ create mode 100644 arch/wasm/configs/kw_smp.config
+
+diff --git a/arch/wasm/configs/kw_defconfig b/arch/wasm/configs/kw_defconfig
+new file mode 100644
+index 00000000..46ce79b2
+--- /dev/null
++++ b/arch/wasm/configs/kw_defconfig
+@@ -0,0 +1,155 @@
++# unkernel: wasm64 kernel, emulated arm64 user mode (kwemu)
++# Linux 3.18.140 UP configuration (first Alpine boot).
++# CONFIG_LOCALVERSION_AUTO is not set
++CONFIG_DEFAULT_HOSTNAME="unkernel"
++CONFIG_SYSVIPC=y
++CONFIG_POSIX_MQUEUE=y
++CONFIG_NO_HZ_IDLE=y
++CONFIG_HIGH_RES_TIMERS=y
++CONFIG_CGROUPS=y
++CONFIG_NAMESPACES=y
++CONFIG_USER_NS=y
++CONFIG_CHECKPOINT_RESTORE=y
++CONFIG_TASKSTATS=y
++CONFIG_TASK_XACCT=y
++CONFIG_TASK_IO_ACCOUNTING=y
++CONFIG_BLK_DEV_INITRD=y
++# CONFIG_RD_BZIP2 is not set
++# CONFIG_RD_LZMA is not set
++# CONFIG_RD_XZ is not set
++# CONFIG_RD_LZO is not set
++# CONFIG_RD_LZ4 is not set
++CONFIG_EXPERT=y
++# CONFIG_KALLSYMS is not set
++# CONFIG_BPF_SYSCALL is not set
++CONFIG_COREDUMP=y
++# swap: zram or zswap on a file
++CONFIG_SWAP=y
++CONFIG_ZSMALLOC=y
++CONFIG_ZRAM=y
++CONFIG_ZRAM_LZ4_COMPRESS=y
++CONFIG_FRONTSWAP=y
++CONFIG_CRYPTO=y
++CONFIG_ZSWAP=y
++# CONFIG_COMPAT_BRK is not set
++# CONFIG_MODULES is not set
++# seccomp: deferred until arch/wasm wires it on 3.18
++CONFIG_SECURITY=y
++CONFIG_BINFMT_ELF=y
++CONFIG_BINFMT_SCRIPT=y
++CONFIG_BINFMT_MISC=y
++CONFIG_NET=y
++CONFIG_PACKET=y
++CONFIG_UNIX=y
++CONFIG_INET=y
++CONFIG_IP_MULTICAST=y
++CONFIG_BRIDGE=y
++CONFIG_NETFILTER=y
++CONFIG_NF_CONNTRACK=y
++CONFIG_NF_CONNTRACK_IPV4=y
++CONFIG_NF_TABLES=y
++CONFIG_NF_TABLES_IPV4=y
++CONFIG_NETFILTER_XTABLES=y
++CONFIG_NFT_COMPAT=y
++CONFIG_IP_NF_IPTABLES=y
++CONFIG_IP_NF_NAT=y
++CONFIG_IP_NF_TARGET_MASQUERADE=y
++CONFIG_IP_ADVANCED_ROUTER=y
++CONFIG_IP_MULTIPLE_TABLES=y
++# AF_VSOCK to the host (kwvsock, when the host offers it)
++CONFIG_VSOCKETS=y
++CONFIG_KWVSOCK=y
++# Bluetooth: hci0 while the host has a controller attached (kwbt)
++CONFIG_BT=y
++CONFIG_BT_KWBT=y
++# CONFIG_IPV6 is not set
++# CONFIG_WIRELESS is not set
++CONFIG_DEVTMPFS=y
++CONFIG_DEVTMPFS_MOUNT=y
++# CONFIG_FW_LOADER is not set
++CONFIG_BLK_DEV_LOOP=y
++CONFIG_BLK_DEV_KWBLK=y
++CONFIG_NETDEVICES=y
++CONFIG_DUMMY=y
++CONFIG_TUN=y
++CONFIG_VETH=y
++# CONFIG_ETHERNET is not set
++# CONFIG_WLAN is not set
++CONFIG_KWNET=y
++# kwinput: keyboard and mouse as evdev devices when the host has a display
++CONFIG_INPUT=y
++# CONFIG_INPUT_MOUSEDEV is not set
++CONFIG_INPUT_EVDEV=y
++CONFIG_INPUT_KWINPUT=y
++# CONFIG_INPUT_KEYBOARD is not set
++# CONFIG_INPUT_MOUSE is not set
++# CONFIG_VT is not set
++CONFIG_UNIX98_PTYS=y
++# CONFIG_LEGACY_PTYS is not set
++CONFIG_HVC_WASM=y
++# kwserial: /dev/ttyACM* when the host has serial ports
++CONFIG_SERIAL_KWSERIAL=y
++# CONFIG_HW_RANDOM is not set
++# CONFIG_HWMON is not set
++# kwfb: /dev/fb0 when the host has a display, no fbcon (no VT)
++CONFIG_FB=y
++CONFIG_FB_KWFB=y
++# kwshm: /dev/kwshm
++CONFIG_KWSHM=y
++# kwsnd: ALSA playback/capture when the host has audio
++CONFIG_SOUND=y
++CONFIG_SND=y
++CONFIG_SND_OSSEMUL=y
++# CONFIG_SND_MIXER_OSS is not set
++CONFIG_SND_PCM_OSS=y
++# CONFIG_SND_PCM_OSS_PLUGINS is not set
++CONFIG_SND_KWSND=y
++# kwcam is deferred on 3.18 (no vb2-v4l2 API)
++# CONFIG_MEDIA_SUPPORT is not set
++# kwusb: host USB devices on a virtual host controller
++CONFIG_USB_SUPPORT=y
++CONFIG_USB=y
++CONFIG_USB_KWUSB_HCD=y
++CONFIG_USB_SERIAL=y
++CONFIG_USB_SERIAL_FTDI_SIO=y
++CONFIG_USB_SERIAL_CP210X=y
++CONFIG_USB_SERIAL_CH341=y
++CONFIG_USB_SERIAL_PL2303=y
++# CONFIG_USB_NET_DRIVERS is not set
++# CONFIG_SND_USB is not set
++# kwvirtio: compiled, but 3.18 has no virtio-gpu driver
++CONFIG_KWVIRTIO=y
++# CONFIG_VIRTIO_BALLOON is not set
++# CONFIG_VIRTIO_MMIO is not set
++CONFIG_EXT4_FS=y
++CONFIG_EXT4_FS_POSIX_ACL=y
++CONFIG_EXT4_FS_SECURITY=y
++CONFIG_FANOTIFY=y
++CONFIG_AUTOFS4_FS=y
++CONFIG_OVERLAY_FS=y
++CONFIG_FUSE_FS=y
++CONFIG_PROC_FS=y
++CONFIG_SYSFS=y
++CONFIG_TMPFS=y
++CONFIG_TMPFS_POSIX_ACL=y
++CONFIG_MISC_FILESYSTEMS=y
++CONFIG_SQUASHFS=y
++CONFIG_SQUASHFS_XATTR=y
++CONFIG_SQUASHFS_ZLIB=y
++CONFIG_SQUASHFS_LZO=y
++CONFIG_SQUASHFS_XZ=y
++CONFIG_MSDOS_FS=y
++CONFIG_VFAT_FS=y
++CONFIG_ISO9660_FS=y
++CONFIG_JOLIET=y
++CONFIG_ZISOFS=y
++CONFIG_NLS_CODEPAGE_437=y
++CONFIG_NLS_ISO8859_1=y
++CONFIG_NLS_UTF8=y
++CONFIG_NLS_DEFAULT="utf8"
++CONFIG_NETWORK_FILESYSTEMS=y
++CONFIG_NET_9P=y
++CONFIG_9P_FS=y
++CONFIG_PRINTK_TIME=y
++CONFIG_FRAME_WARN=3072
++CONFIG_MAGIC_SYSRQ=y
+diff --git a/arch/wasm/configs/kw_smp.config b/arch/wasm/configs/kw_smp.config
+new file mode 100644
+index 00000000..01cca5e2
+--- /dev/null
++++ b/arch/wasm/configs/kw_smp.config
+@@ -0,0 +1,24 @@
++# unkernel SMP build: merged over kw_defconfig (make kw_defconfig kw_smp.config).
++CONFIG_SMP=y
++CONFIG_NR_CPUS=16
++CONFIG_RESOURCE_COUNTERS=y
++CONFIG_MEMCG=y
++CONFIG_CGROUP_SCHED=y
++CONFIG_CFS_BANDWIDTH=y
++CONFIG_CPUSETS=y
++CONFIG_KEYS=y
++CONFIG_BRIDGE_NETFILTER=y
++CONFIG_IP_NF_IPTABLES=y
++CONFIG_IP_NF_FILTER=y
++CONFIG_IP_NF_TARGET_REJECT=y
++CONFIG_NETFILTER_XT_MARK=y
++CONFIG_NETFILTER_XT_MATCH_COMMENT=y
++CONFIG_NETFILTER_XT_MATCH_STATISTIC=y
++CONFIG_NFT_CT=y
++CONFIG_NFT_MASQ=y
++CONFIG_NF_CONNTRACK_PROCFS=y
++CONFIG_VXLAN=y
++CONFIG_NFT_LIMIT=y
++CONFIG_NETFILTER_XT_TARGET_LOG=y
++CONFIG_PAGE_BLOCK_MAX_ORDER=6
++CONFIG_CONTIG_ALLOC=y
