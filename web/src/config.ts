@@ -717,7 +717,7 @@ export function readConfig(search: string = location.search, saved: Record<strin
 	params.delete("net");
 	// Kernel catalog (dev chooser): ?kernel=, else the saved choice, else the first entry.
 	const wantedKernel = url.get("kernel") ?? savedKernel();
-	const kentry = KERNEL_CATALOG.find((k) => k.id === wantedKernel) ?? KERNEL_CATALOG.find((k) => k.id === "linux-6.18") ?? KERNEL_CATALOG[0] ?? null;
+	const kentry = KERNEL_CATALOG.find((k) => k.id === wantedKernel) ?? KERNEL_CATALOG.find((k) => k.status === "stable") ?? KERNEL_CATALOG[0] ?? null;
 	if (kentry) {
 		DISTROS_OFFERED = kentry.distros.map((d) => ({ name: d.name, url: d.url, size: d.size, ...(d.imageId ? { imageId: d.imageId } : {}) }));
 		DEFAULT_DISTRO = kentry.distros.some((d) => d.name === kentry.defaultDistro) ? kentry.defaultDistro

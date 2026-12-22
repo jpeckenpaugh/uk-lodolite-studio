@@ -48,6 +48,22 @@ jobs:
           curl -fsSL "$BASE/virgl.mjs"        -o vendor/build/gl-wasm/virgl.mjs
           curl -fsSL "$BASE/virgl.wasm"       -o vendor/build/gl-wasm/virgl.wasm
           curl -fsSL "$BASE/kwvk-naga.wasm"   -o vendor/build/vk/kwvk-naga.wasm
+          # Multi-kernel chooser catalog: Linux 7.3.8 (upstream) + Linux 6.18.70
+          # (backport, from the fork's linux6-v0.1 release assets).
+          mkdir -p vendor/kernels/linux-7.3/bundle vendor/kernels/linux-7.3/distro \
+                   vendor/kernels/linux-6.18/bundle vendor/kernels/linux-6.18/distro
+          cp /tmp/package/dist/unkernel.wasm vendor/kernels/linux-7.3/bundle/unkernel.wasm
+          cp vendor/build/distro/alpine.erofs vendor/build/distro/debian.erofs vendor/build/distro/distros.json vendor/kernels/linux-7.3/distro/
+          cat > vendor/kernels/linux-7.3/meta.json <<'EOF'
+          {"id":"linux-7.3","label":"Linux 7.3.8","status":"stable","note":"Upstream kernel. Debian 13, Alpine 3.24 or the base shell.","defaultDistro":"debian"}
+          EOF
+          BASE6=https://github.com/jpeckenpaugh/uk-lodolite-studio/releases/download/linux6-v0.1
+          curl -fsSL "$BASE6/unkernel-6.18.70.wasm" -o vendor/kernels/linux-6.18/bundle/unkernel.wasm
+          curl -fsSL "$BASE6/alpine-6.18.70.erofs" -o vendor/kernels/linux-6.18/distro/alpine.erofs
+          curl -fsSL "$BASE6/distros-6.18.70.json" -o vendor/kernels/linux-6.18/distro/distros.json
+          cat > vendor/kernels/linux-6.18/meta.json <<'EOF'
+          {"id":"linux-6.18","label":"Linux 6.18.70","status":"experimental","note":"Linux 6.18 LTS backport (local). Alpine 3.24, UP + SMP.","defaultDistro":"alpine"}
+          EOF
 
       - name: Build static site
         env:

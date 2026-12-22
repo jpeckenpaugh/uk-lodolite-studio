@@ -54,7 +54,7 @@ export function showChooser(catalog: readonly CatalogKernel[], params: URLSearch
 	style.textContent = CSS;
 	document.head.append(style);
 	const wanted = params.get("kernel");
-	let kernel = catalog.find((k) => k.id === wanted) ?? catalog[0]!;
+	let kernel = catalog.find((k) => k.id === wanted) ?? catalog.find((k) => k.status === "stable") ?? catalog[0]!;
 	const defaultDistro = (k: CatalogKernel) => (k.distros.some((d) => d.name === k.defaultDistro) ? k.defaultDistro : k.distros[0]?.name ?? "none");
 	const wantedDistro = params.get("distro");
 	let distro = kernel.distros.some((d) => d.name === wantedDistro) ? wantedDistro! : defaultDistro(kernel);

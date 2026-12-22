@@ -34,7 +34,7 @@ import path from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
 import { distroReply } from "../server/range.ts";
-import { GL_FILES, VK_FILE, baseSplit, pageSource, rescanImages, splitBase, type PageImage } from "./kernel.ts";
+import { GL_FILES, VK_FILE, baseSplit, pageSource, rescanImages, scanImages, servedName, splitBase, type PageImage } from "./kernel.ts";
 
 /** vendor/kernels/<id>/: optional multi-kernel catalog for the local chooser (dev server only). */
 const CATALOG_DIR = path.resolve(import.meta.dirname, "../../vendor/kernels");
@@ -42,8 +42,8 @@ const CATALOG_DIR = path.resolve(import.meta.dirname, "../../vendor/kernels");
 interface CatalogDistro { name: string; label: string; url: string; size: number; imageId?: string }
 interface CatalogKernel { id: string; label: string; status: string; note: string; defaultDistro: string; up: string; smp: string | null; distros: CatalogDistro[] }
 
-/** Reads vendor/kernels/<id>/{meta.json,bundle/unkernel.wasm,distro/*.erofs|ext4,distro/distros.json} for the dev chooser. */
-async function loadDevCatalog(): Promise<CatalogKernel[]> {
+/** Reads vendor/kernels/<id>/{meta.json,bundle/unkernel.wasm,distro/*.erofs|ext4,distro/distros.json}. */
+async function loadCatalog(dev: boolean): Promise<CatalogKernel[]> {
 	if (!existsSync(CATALOG_DIR)) return [];
 	const out: CatalogKernel[] = [];
 	for (const ent of (await readdir(CATALOG_DIR, { withFileTypes: true })).filter((d) => d.isDirectory()).sort((a, b) => a.name.localeCompare(b.name))) {
@@ -52,27 +52,45 @@ async function loadDevCatalog(): Promise<CatalogKernel[]> {
 		const base = path.join(dir, "bundle/unkernel.wasm");
 		if (!existsSync(metaFile) || !existsSync(base)) continue;
 		const meta = JSON.parse(await readFile(metaFile, "utf8")) as { id?: string; label?: string; status?: string; note?: string; defaultDistro?: string };
-		const files = await splitBase(base);
+		const id = meta.id ?? ent.name;
+		let up: string, smp: string | null;
+		if (dev) {
+			const files = await splitBase(base);
+			up = `/@fs${files.up}`;
+			smp = files.smp ? `/@fs${files.smp}` : null;
+		} else {
+			const split = await baseSplit(base);
+			up = `/kernels/${id}/unkernel.wasm`;
+			smp = split.smp ? `/kernels/${id}/unkernel-smp.wasm` : null;
+		}
 		const ddir = path.join(dir, "distro");
-		let index: { distros?: { name: string; file: string; image?: string }[] } = {};
-		if (existsSync(path.join(ddir, "distros.json"))) index = JSON.parse(await readFile(path.join(ddir, "distros.json"), "utf8"));
 		const distros: CatalogDistro[] = [];
-		if (existsSync(ddir)) {
-			for (const f of (await readdir(ddir)).filter((f) => /\.(erofs|ext4)$/.test(f)).sort()) {
-				const st = await stat(path.join(ddir, f));
-				const name = f.replace(/\.(erofs|ext4)$/, "");
-				const e = index.distros?.find((d) => d.file === f || d.name === name);
-				const label = name === "alpine" ? "Alpine 3.24" : name === "debian" ? "Debian 13" : name;
-				distros.push({ name, label, url: `/kernels/${ent.name}/distro/${f}`, size: st.size, ...(e?.image ? { imageId: e.image } : {}) });
+		if (dev) {
+			let index: { distros?: { name: string; file: string; image?: string }[] } = {};
+			if (existsSync(path.join(ddir, "distros.json"))) index = JSON.parse(await readFile(path.join(ddir, "distros.json"), "utf8"));
+			if (existsSync(ddir)) {
+				for (const f of (await readdir(ddir)).filter((f) => /\.(erofs|ext4)$/.test(f)).sort()) {
+					const st = await stat(path.join(ddir, f));
+					const name = f.replace(/\.(erofs|ext4)$/, "");
+					const e = index.distros?.find((d) => d.file === f || d.name === name);
+					const label = name === "alpine" ? "Alpine 3.24" : name === "debian" ? "Debian 13" : name;
+					distros.push({ name, label, url: `/kernels/${id}/distro/${f}`, size: st.size, ...(e?.image ? { imageId: e.image } : {}) });
+				}
+			}
+		} else {
+			for (const d of await scanImages(ddir)) {
+				const label = d.name === "alpine" ? "Alpine 3.24" : d.name === "debian" ? "Debian 13" : d.name;
+				distros.push({ name: d.name, label, url: `/kernels/${id}/distro/${servedName(d)}`, size: d.size, ...(d.imageId ? { imageId: d.imageId } : {}) });
 			}
 		}
 		out.push({
-			id: meta.id ?? ent.name, label: meta.label ?? meta.id ?? ent.name, status: meta.status ?? "experimental",
+			id, label: meta.label ?? id, status: meta.status ?? "experimental",
 			note: meta.note ?? "", defaultDistro: meta.defaultDistro ?? distros[0]?.name ?? "none",
-			up: `/@fs${files.up}`, smp: files.smp ? `/@fs${files.smp}` : null, distros,
+			up, smp, distros,
 		});
 	}
-	return out;
+	// Stable kernels first, then by label (the chooser preselects the first stable one).
+	return out.sort((a, b) => Number(a.status !== "stable") - Number(b.status !== "stable") || a.label.localeCompare(b.label));
 }
 
 /** Dev server: /kernels/<id>/distro/<file> for the catalog's images (Range, ETag, isolation headers). */
@@ -191,7 +209,7 @@ export function kernelPlugin(options: KernelPluginOptions = {}): Plugin {
 			}
 			const images = dev ? await (devImages ??= rescanImages(s)) : buildImages || s.remote ? s.distros : [];
 			const distros = images.map(({ name, url, size, imageId }) => ({ name, url, size, ...(imageId ? { imageId } : {}) }));
-			const catalog = dev ? await loadDevCatalog() : [];
+			const catalog = await loadCatalog(dev);
 			return [
 				`export const kernelUrl = ${up};`,
 				`export const kernelSmpUrl = ${smp};`,

@@ -50,13 +50,13 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { copyFile, mkdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 import { nitro } from "nitro/vite";
-import { pageSource, servedName } from "./scripts/kernel.ts";
+import { baseSplit, pageSource, scanImages, servedName } from "./scripts/kernel.ts";
 import { kernelPlugin } from "./scripts/kernel-plugin.ts";
 import { IMMUTABLE } from "./server/range.ts";
 
@@ -321,6 +321,24 @@ export default defineConfig({
 						await utimes(to, st.atime, st.mtime);
 					}
 					console.log(`[kernel] distro images in ${path.relative(process.cwd(), dir)}/: ${s.distros.map((d) => `${servedName(d)} (${(d.size / 1048576).toFixed(1)} MiB)`).join(", ")}`);
+					// Multi-kernel catalog (vendor/kernels): bundles and their distro images under /kernels/<id>/.
+					const catDir = path.resolve(import.meta.dirname, "../vendor/kernels");
+					if (existsSync(catDir)) {
+						for (const ent of (await readdir(catDir, { withFileTypes: true })).filter((d) => d.isDirectory()).sort((a, b) => a.name.localeCompare(b.name))) {
+							const idDir = path.join(catDir, ent.name);
+							if (!existsSync(path.join(idDir, "meta.json")) || !existsSync(path.join(idDir, "bundle/unkernel.wasm"))) continue;
+							const meta = JSON.parse(await readFile(path.join(idDir, "meta.json"), "utf8")) as { id?: string };
+							const id = meta.id ?? ent.name;
+							const outDir = path.join(output.publicDir, "kernels", id);
+							await mkdir(path.join(outDir, "distro"), { recursive: true });
+							const split = await baseSplit(path.join(idDir, "bundle/unkernel.wasm"));
+							await writeFile(path.join(outDir, "unkernel.wasm"), split.up);
+							if (split.smp) await writeFile(path.join(outDir, "unkernel-smp.wasm"), split.smp);
+							const imgs = await scanImages(path.join(idDir, "distro"));
+							for (const d of imgs) await copyFile(d.file, path.join(outDir, "distro", servedName(d)));
+							console.log(`[kernel] catalog ${id}: bundle ${split.smp ? "UP + SMP" : "UP"} (${(split.up.length / 1048576).toFixed(1)} MiB UP), ${imgs.map((d) => `${servedName(d)} (${(d.size / 1048576).toFixed(1)} MiB)`).join(", ")}`);
+						}
+					}
 					if (output.preset.startsWith("vercel")) await vercelImmutable(path.join(output.dir, "config.json"));
 				},
 			},

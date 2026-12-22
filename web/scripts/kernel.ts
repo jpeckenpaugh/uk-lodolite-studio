@@ -292,7 +292,7 @@ async function readIndex(dir: string): Promise<DistrosIndex | undefined> {
  * The images in `dir`: NAME.erofs (NAME.ext4 where there is no .erofs),
  * hashed; the image id from distros.json when its entry has the same sha256.
  */
-async function scanImages(dir: string): Promise<PageImage[]> {
+export async function scanImages(dir: string): Promise<PageImage[]> {
 	let files: string[] = [];
 	try { files = await readdir(dir); } catch {}
 	const names = new Set(files.filter((f) => IMAGE_RE.test(f)).map((f) => IMAGE_RE.exec(f)![1]!));
