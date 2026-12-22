@@ -7492,8 +7492,19 @@ index 00000000..204f58ff
 +		vsock_addr_init(&local, KWVSOCK_GUEST_CID,
 +				le32_to_cpu(h->dst_port));
 +		sk = vsock_find_bound_socket(&local);
-+		if (!sk)
++		if (!sk) {
++			struct kwvsock_hdr rst;
++
++			memset(&rst, 0, sizeof(rst));
++			rst.src_cid = cpu_to_le64(KWVSOCK_GUEST_CID);
++			rst.dst_cid = cpu_to_le64(le64_to_cpu(h->src_cid));
++			rst.src_port = h->dst_port;
++			rst.dst_port = h->src_port;
++			rst.type = cpu_to_le16(KWVSOCK_TYPE_STREAM);
++			rst.op = cpu_to_le16(KWVSOCK_OP_RST);
++			kwvsock_send_pkt(&rst, NULL, 0);
 +			return;
++		}
 +		if (sk->sk_state != SS_LISTEN ||
 +		    sk->sk_ack_backlog >= sk->sk_max_ack_backlog) {
 +			struct kwvsock_hdr rst;

@@ -85,10 +85,23 @@ else
 		fetch_verified "$ALPINE_APKS_URL/$f" "$dl/alpine-apks/$f" "$sum"
 		cp "$dl/alpine-apks/$f" "$stage/kw-apks/"
 	done <<< "$ALPINE_APKS"
-	(KW_DISTRO_FORMATS=erofs KW_EROFS_COMPRESS=none KW_DISTRO_HINT=0 \
-		distro_images "$gen" "$stage" "$ALPINE_TARBALL" "alpine-$ALPINE_VERSION") >/dev/null
+	# The throwaway image boots the same kernel bundle as the final build:
+	# erofs is faster on 6.18/7.3, but Linux 3.18 cannot mount it, so an
+	# ext4-only build (KW_DISTRO_FORMATS=ext4) uses ext4 here too.
+	genfmt=erofs
+	case " ${KW_DISTRO_FORMATS:-erofs ext4} " in
+		*" erofs "*) ;;
+		*" ext4 "*) genfmt=ext4 ;;
+	esac
+	if [ "$genfmt" = erofs ]; then
+		(KW_DISTRO_FORMATS=erofs KW_EROFS_COMPRESS=none KW_DISTRO_HINT=0 \
+			distro_images "$gen" "$stage" "$ALPINE_TARBALL" "alpine-$ALPINE_VERSION") >/dev/null
+	else
+		(KW_DISTRO_FORMATS=ext4 KW_DISTRO_HINT=0 \
+			distro_images "$gen" "$stage" "$ALPINE_TARBALL" "alpine-$ALPINE_VERSION") >/dev/null
+	fi
 	u=/run/kw-lower/kw/tmp/upper
-	node "$guest/tools/vm-run.ts" "$base_bundle" "$distro_out/$gen.erofs" --timeout 300 \
+	node "$guest/tools/vm-run.ts" "$base_bundle" "$distro_out/$gen.$genfmt" --timeout 300 \
 		--get /tmp/kw-pkgs.tar="$distro_out/$gen.pkgs.tar" --get /tmp/kw-gone="$distro_out/$gen.gone" "
 		set -e
 		[ -d $u ]
@@ -108,7 +121,7 @@ else
 	rm -rf "$stage/kw-apks"
 	while read -r p; do rm -rf "${stage:?}/${p#./}"; done < "$distro_out/$gen.gone"
 	tar -xpf "$distro_out/$gen.pkgs.tar" -C "$stage" --no-same-owner
-	rm -f "$distro_out/$gen".{erofs,tar,id,pkgs.tar,gone}
+	rm -f "$distro_out/$gen".{erofs,ext4,tar,id,pkgs.tar,gone}
 fi
 
 # --- the user ----------------------------------------------------------------------
