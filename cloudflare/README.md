@@ -28,6 +28,10 @@ It also fixes two distro-image problems on this zone:
   rejects ("server does not support Range requests"). For `/distros/*` the
   Worker adds a per-request query to the upstream fetch to bypass the edge
   cache; the browser cache (`force-cache` in the SDK) still keeps the ranges.
+- **If-Range with the synthetic ETag:** the browser sends `If-Range` on cached
+  range reads; the origin does not know the synthetic ETag and would answer
+  200 (full) instead of 206. The Worker strips `If-Range` on the upstream
+  distro fetch.
 
 ```sh
 npx wrangler login          # or export CLOUDFLARE_API_TOKEN=...
@@ -89,8 +93,8 @@ allowed`, so guest HTTP goes through the Wisp Worker by default (equivalent to
 
 Cloudflare gzips `application/octet-stream` responses on this zone, which
 breaks the browser's `206 Range` handling for `.erofs` images. The Pages
-workflow builds with `KW_DISTRO_SUFFIX=.v2.zip` so images are served
-uncompressed, and the `.v2` segment moves past browsers that cached a bad
-pre-Worker range response. If you add a **Compression Rule** excluding
+workflow builds with `KW_DISTRO_SUFFIX=.v3.zip` so images are served
+uncompressed, and the `.v3` segment moves past browsers that cached a bad
+earlier range response. If you add a **Compression Rule** excluding
 `/distros/*` (or disabling compression for `application/octet-stream` on
 `uk.lodolite.studio`), you can simplify the suffix.
