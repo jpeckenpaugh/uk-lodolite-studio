@@ -175,6 +175,8 @@ fi
 bylabel kwroot || base_shell "no distro image (no disk labelled kwroot)"
 dev=$found
 for t in $ft erofs ext4; do
+	# Linux before 4.19 has no erofs (its mount fails as an unknown fs).
+	[ "$t" != erofs ] || grep -qw erofs /proc/filesystems || continue
 	mount -t "$t" -o ro "$dev" /kw/distro 2>/dev/null && { fstype=$t; break; }
 done
 [ -n "$fstype" ] || base_shell "the distro image $dev (LABEL=kwroot) does not mount as erofs or ext4"
@@ -221,9 +223,31 @@ data_upper() {
 	upper=$st/upper work=$st/work
 }
 
-# root UPPER WORK: mount the overlay at /mnt.
+# root UPPER WORK: mount the overlay at /mnt. Current kernels take both
+# lower layers in one mount and the options that keep an upper layer valid
+# under an image change. Linux 3.18's overlayfs has only one lowerdir,
+# accepts only lowerdir, upperdir and workdir, and allows another overlay
+# as its lower layer: there, the kw layer (copied into a tmpfs upper) over
+# the distro image is one overlay, and that overlay is the lower layer of
+# the root overlay. The layer is RAM-resident either way.
+root_legacy() {
+	umount /kw/union 2>/dev/null
+	umount /kw/ovl 2>/dev/null
+	mkdir -p /kw/ovl /kw/union
+	mount -t tmpfs -o mode=755 tmpfs /kw/ovl || return 1
+	mkdir -p /kw/ovl/upper /kw/ovl/work
+	if ! cp -a /kw/layer/. /kw/ovl/upper/ ||
+		! mount -t overlay overlay -o "lowerdir=/kw/distro,upperdir=/kw/ovl/upper,workdir=/kw/ovl/work" /kw/union ||
+		! mount -t overlay overlay -o "lowerdir=/kw/union,upperdir=$1,workdir=$2" /mnt; then
+		umount /mnt 2>/dev/null
+		umount /kw/union 2>/dev/null
+		umount /kw/ovl 2>/dev/null
+		return 1
+	fi
+}
 root() {
-	mount -t overlay overlay -o "lowerdir=/kw/layer:/kw/distro,upperdir=$1,workdir=$2,redirect_dir=off,index=off,xino=off,metacopy=off" /mnt
+	mount -t overlay overlay -o "lowerdir=/kw/layer:/kw/distro,upperdir=$1,workdir=$2,redirect_dir=off,index=off,xino=off,metacopy=off" /mnt 2>/dev/null ||
+		root_legacy "$1" "$2"
 }
 # Whether the merged root can boot: its /bin/sh runs (a broken shell or C
 # library shows up here), its init (kw-init, else /sbin/init) is

@@ -511,10 +511,10 @@ bundle_base() {
 # replaced by a newer template.
 # The output is reproducible: fixed UUID, hash seed and timestamps, a pinned
 # mke2fs.conf (common ext4 host defaults, which kw_defconfig supports),
-# inode tables and journal zeroed now.
-# The orphan file is 32 KiB (8 blocks, ~8000 slots; the default for 4 GiB is
-# 1 MiB): the kernel reads it one block at a time at every mount, and on the
-# page each read was an IndexedDB round trip.
+# inode tables and journal zeroed now. No orphan_file (5.15+) and no
+# metadata_csum_seed (4.3+): Linux 3.18 rejects both as unknown incompatible
+# features. (The orphan file was 32 KiB to keep the page's reads few; 3.18
+# has no orphan file at all.)
 DATADISK_UUID=6b776461-7461-4000-8000-000000000001
 DATADISK_HASH_SEED=6b776461-7461-4000-8000-000000000002
 DATADISK_EPOCH=1767225600   # 2026-01-01T00:00:00Z
@@ -537,13 +537,13 @@ build_datadisk() {
 		'	inode_ratio = 16384' \
 		'[fs_types]' \
 		'	ext4 = {' \
-		'		features = has_journal,extent,huge_file,flex_bg,metadata_csum,metadata_csum_seed,64bit,dir_nlink,extra_isize,orphan_file' \
+		'		features = has_journal,extent,huge_file,flex_bg,metadata_csum,64bit,dir_nlink,extra_isize' \
 		'	}' > "$conf"
 	rm -f "$img"
 	truncate -s 4G "$img"   # sparse; removed below
 	MKE2FS_CONFIG="$conf" E2FSPROGS_FAKE_TIME="$DATADISK_EPOCH" SOURCE_DATE_EPOCH="$DATADISK_EPOCH" \
 		"$mke2fs" -q -F -t ext4 -b 4096 -L kwdata -U "$DATADISK_UUID" -m 0 -J size=8 \
-		-E "hash_seed=$DATADISK_HASH_SEED,lazy_itable_init=0,lazy_journal_init=0,root_owner=0:0,orphan_file_size=32K" "$img"
+		-E "hash_seed=$DATADISK_HASH_SEED,lazy_itable_init=0,lazy_journal_init=0,root_owner=0:0" "$img"
 	if [ -n "$e2fsck" ]; then
 		E2FSPROGS_FAKE_TIME="$DATADISK_EPOCH" "$e2fsck" -fn "$img" >/dev/null 2>&1 || { "$e2fsck" -fn "$img"; rm -f "$img" "$conf"; exit 1; }
 	fi

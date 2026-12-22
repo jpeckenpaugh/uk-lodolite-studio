@@ -24,7 +24,10 @@ template if missing).
   `/usr/lib/kw-distro`. The root is the overlay
   `lowerdir=/kw/layer:/kw/distro` (the kw layer on top) with the upper
   layer `/data/distros/NAME/{upper,work}`, or a tmpfs without a data disk,
-  in safe mode or with `kw.root=initramfs`; `pivot_root` keeps the base at
+  in safe mode or with `kw.root=initramfs`; Linux 3.18's overlayfs takes
+  one lowerdir and no extra options, so there `/init` mounts the layer
+  (copied to a tmpfs upper) over the image as one overlay and that as the
+  lower layer of the root overlay; `pivot_root` keeps the base at
   `/run/kw-lower`. Each distro has its own upper layer, so one data disk
   serves several.
 - State in `/data/distros/NAME/`: `upper`, `work`, `lower` (the image id
@@ -92,10 +95,10 @@ template if missing).
   fails with EXDEV and `mv` copies; hard links to image files work (copy-up
   first); a full data disk is a full root; the shell history persists.
 - A test image by hand: `mke2fs -t ext4 -b 4096 -L kwdata -m 0 -J size=8
-  -E lazy_itable_init=0,lazy_journal_init=0 data.ext4 4G`, then `node
-  js/cli.ts --data data.ext4` (or `--data new.img`, created from the
-  template). Under Node, `--append "console=hvc0 rdinit=/init
-  kw.root=initramfs" --distro alpine` is the escape hatch.
+  -O ^metadata_csum_seed,^orphan_file -E lazy_itable_init=0,lazy_journal_init=0
+  data.ext4 4G`, then `node js/cli.ts --data data.ext4` (or `--data new.img`,
+  created from the template). Under Node, `--append "console=hvc0
+  rdinit=/init kw.root=initramfs" --distro alpine` is the escape hatch.
 
 ## Invariants
 
@@ -110,6 +113,9 @@ base root is remounted read-only before the switch.
   overlayfs define offline changes to the lower layer, which is what a new
   image under an old upper layer is. Side effect: renaming a directory that
   comes from the image fails with EXDEV, and `mv` falls back to copying.
+  Linux 3.18 has none of these options (its mount takes only lowerdir,
+  upperdir and workdir), and the nested fallback keeps the layer on top
+  and the upper on the data disk.
 - **Everything that decides whether to use the upper layer runs from the
   base or the read-only image** (the base's `/init`), so no change on
   `/data` can break the decision. Keep it that way.
