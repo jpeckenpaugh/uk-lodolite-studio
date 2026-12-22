@@ -1,14 +1,14 @@
-From 71493b7eb831c72441c07f95efbc00bd2d3855e4 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: unkernel <unkernel@localhost>
 Date: Tue, 22 Dec 2026 10:27:12 +0000
-Subject: [PATCH 1/3] wasm: arch/wasm port for Linux 3.18
+Subject: [PATCH] wasm: arch/wasm port for Linux 3.18
 
 ---
  arch/wasm/Kbuild                          |    1 +
  arch/wasm/Kconfig                         |  163 +++
  arch/wasm/Kconfig.debug                   |    1 +
  arch/wasm/Makefile                        |   67 ++
- arch/wasm/configs/kw_defconfig            |  153 +++
+ arch/wasm/configs/kw_defconfig            |  154 +++
  arch/wasm/configs/kw_smp.config           |   24 +
  arch/wasm/include/asm/Kbuild              |   70 ++
  arch/wasm/include/asm/asm-offsets.h       |    1 +
@@ -93,14 +93,14 @@ Subject: [PATCH 1/3] wasm: arch/wasm port for Linux 3.18
  arch/wasm/kernel/dma.c                    |   77 ++
  arch/wasm/kernel/entry.S                  |  174 +++
  arch/wasm/kernel/head.S                   |   45 +
- arch/wasm/kernel/irq.c                    |  387 +++++++
+ arch/wasm/kernel/irq.c                    |  391 +++++++
  arch/wasm/kernel/irqflags.c               |   10 +
  arch/wasm/kernel/kwemu_stub.c             |   51 +
  arch/wasm/kernel/park.c                   | 1278 +++++++++++++++++++++
  arch/wasm/kernel/process.c                |  523 +++++++++
  arch/wasm/kernel/prof.c                   |   52 +
  arch/wasm/kernel/ptrace.c                 |  229 ++++
- arch/wasm/kernel/random.c                 |   20 +
+ arch/wasm/kernel/random.c                 |   30 +
  arch/wasm/kernel/reboot.c                 |   37 +
  arch/wasm/kernel/setup.c                  |   78 ++
  arch/wasm/kernel/signal.c                 |  325 ++++++
@@ -121,7 +121,7 @@ Subject: [PATCH 1/3] wasm: arch/wasm port for Linux 3.18
  arch/wasm/mm/init.c                       |   79 ++
  arch/wasm/mm/sigpage.c                    |   64 ++
  arch/wasm/mm/tlb.c                        |  397 +++++++
- 117 files changed, 11601 insertions(+)
+ 117 files changed, 11616 insertions(+)
  create mode 100644 arch/wasm/Kbuild
  create mode 100644 arch/wasm/Kconfig
  create mode 100644 arch/wasm/Kconfig.debug
@@ -242,14 +242,12 @@ Subject: [PATCH 1/3] wasm: arch/wasm port for Linux 3.18
 
 diff --git a/arch/wasm/Kbuild b/arch/wasm/Kbuild
 new file mode 100644
-index 00000000..a4e40e53
 --- /dev/null
 +++ b/arch/wasm/Kbuild
 @@ -0,0 +1 @@
 +# SPDX-License-Identifier: GPL-2.0-only
 diff --git a/arch/wasm/Kconfig b/arch/wasm/Kconfig
 new file mode 100644
-index 00000000..724759f3
 --- /dev/null
 +++ b/arch/wasm/Kconfig
 @@ -0,0 +1,163 @@
@@ -418,14 +416,12 @@ index 00000000..724759f3
 +	def_bool y
 diff --git a/arch/wasm/Kconfig.debug b/arch/wasm/Kconfig.debug
 new file mode 100644
-index 00000000..a4e40e53
 --- /dev/null
 +++ b/arch/wasm/Kconfig.debug
 @@ -0,0 +1 @@
 +# SPDX-License-Identifier: GPL-2.0-only
 diff --git a/arch/wasm/Makefile b/arch/wasm/Makefile
 new file mode 100644
-index 00000000..7a47c23f
 --- /dev/null
 +++ b/arch/wasm/Makefile
 @@ -0,0 +1,67 @@
@@ -498,10 +494,9 @@ index 00000000..7a47c23f
 +endef
 diff --git a/arch/wasm/configs/kw_defconfig b/arch/wasm/configs/kw_defconfig
 new file mode 100644
-index 00000000..b6a709e9
 --- /dev/null
 +++ b/arch/wasm/configs/kw_defconfig
-@@ -0,0 +1,153 @@
+@@ -0,0 +1,154 @@
 +# unkernel: wasm64 kernel, emulated arm64 user mode (kwemu)
 +# Linux 3.18.140 UP configuration (first Alpine boot).
 +# CONFIG_LOCALVERSION_AUTO is not set
@@ -590,6 +585,7 @@ index 00000000..b6a709e9
 +# CONFIG_INPUT_MOUSE is not set
 +# CONFIG_VT is not set
 +CONFIG_UNIX98_PTYS=y
++CONFIG_DEVPTS_MULTIPLE_INSTANCES=y
 +# CONFIG_LEGACY_PTYS is not set
 +CONFIG_HVC_WASM=y
 +# kwserial: /dev/ttyACM* when the host has serial ports
@@ -657,7 +653,6 @@ index 00000000..b6a709e9
 +CONFIG_9P_FS=y
 diff --git a/arch/wasm/configs/kw_smp.config b/arch/wasm/configs/kw_smp.config
 new file mode 100644
-index 00000000..01cca5e2
 --- /dev/null
 +++ b/arch/wasm/configs/kw_smp.config
 @@ -0,0 +1,24 @@
@@ -687,7 +682,6 @@ index 00000000..01cca5e2
 +CONFIG_CONTIG_ALLOC=y
 diff --git a/arch/wasm/include/asm/Kbuild b/arch/wasm/include/asm/Kbuild
 new file mode 100644
-index 00000000..d12af3c4
 --- /dev/null
 +++ b/arch/wasm/include/asm/Kbuild
 @@ -0,0 +1,70 @@
@@ -763,14 +757,12 @@ index 00000000..d12af3c4
 +generic-y += xor.h
 diff --git a/arch/wasm/include/asm/asm-offsets.h b/arch/wasm/include/asm/asm-offsets.h
 new file mode 100644
-index 00000000..d370ee36
 --- /dev/null
 +++ b/arch/wasm/include/asm/asm-offsets.h
 @@ -0,0 +1 @@
 +#include <generated/asm-offsets.h>
 diff --git a/arch/wasm/include/asm/asm.h b/arch/wasm/include/asm/asm.h
 new file mode 100644
-index 00000000..ac488465
 --- /dev/null
 +++ b/arch/wasm/include/asm/asm.h
 @@ -0,0 +1,46 @@
@@ -822,7 +814,6 @@ index 00000000..ac488465
 +#endif /* _ASM_WASM_ASM_H */
 diff --git a/arch/wasm/include/asm/atomic.h b/arch/wasm/include/asm/atomic.h
 new file mode 100644
-index 00000000..5a2cfe15
 --- /dev/null
 +++ b/arch/wasm/include/asm/atomic.h
 @@ -0,0 +1,138 @@
@@ -966,7 +957,6 @@ index 00000000..5a2cfe15
 +#endif /* _ASM_WASM_ATOMIC_H */
 diff --git a/arch/wasm/include/asm/barrier.h b/arch/wasm/include/asm/barrier.h
 new file mode 100644
-index 00000000..8aef62fa
 --- /dev/null
 +++ b/arch/wasm/include/asm/barrier.h
 @@ -0,0 +1,77 @@
@@ -1049,7 +1039,6 @@ index 00000000..8aef62fa
 +#endif /* _ASM_WASM_BARRIER_H */
 diff --git a/arch/wasm/include/asm/cache.h b/arch/wasm/include/asm/cache.h
 new file mode 100644
-index 00000000..38838795
 --- /dev/null
 +++ b/arch/wasm/include/asm/cache.h
 @@ -0,0 +1,12 @@
@@ -1067,7 +1056,6 @@ index 00000000..38838795
 +#endif /* _ASM_WASM_CACHE_H */
 diff --git a/arch/wasm/include/asm/cacheflush.h b/arch/wasm/include/asm/cacheflush.h
 new file mode 100644
-index 00000000..0dbe7772
 --- /dev/null
 +++ b/arch/wasm/include/asm/cacheflush.h
 @@ -0,0 +1,22 @@
@@ -1095,7 +1083,6 @@ index 00000000..0dbe7772
 +#endif /* _ASM_WASM_CACHEFLUSH_H */
 diff --git a/arch/wasm/include/asm/clocksource.h b/arch/wasm/include/asm/clocksource.h
 new file mode 100644
-index 00000000..563b7933
 --- /dev/null
 +++ b/arch/wasm/include/asm/clocksource.h
 @@ -0,0 +1,7 @@
@@ -1108,7 +1095,6 @@ index 00000000..563b7933
 +#endif /* _ASM_WASM_CLOCKSOURCE_H */
 diff --git a/arch/wasm/include/asm/cmpxchg.h b/arch/wasm/include/asm/cmpxchg.h
 new file mode 100644
-index 00000000..edcb22c5
 --- /dev/null
 +++ b/arch/wasm/include/asm/cmpxchg.h
 @@ -0,0 +1,126 @@
@@ -1240,7 +1226,6 @@ index 00000000..edcb22c5
 +#endif /* _ASM_WASM_CMPXCHG_H */
 diff --git a/arch/wasm/include/asm/current.h b/arch/wasm/include/asm/current.h
 new file mode 100644
-index 00000000..de98de91
 --- /dev/null
 +++ b/arch/wasm/include/asm/current.h
 @@ -0,0 +1,29 @@
@@ -1275,7 +1260,6 @@ index 00000000..de98de91
 +#endif /* _ASM_WASM_CURRENT_H */
 diff --git a/arch/wasm/include/asm/delay.h b/arch/wasm/include/asm/delay.h
 new file mode 100644
-index 00000000..91318182
 --- /dev/null
 +++ b/arch/wasm/include/asm/delay.h
 @@ -0,0 +1,30 @@
@@ -1311,7 +1295,6 @@ index 00000000..91318182
 +#endif /* _ASM_WASM_DELAY_H */
 diff --git a/arch/wasm/include/asm/dma-mapping.h b/arch/wasm/include/asm/dma-mapping.h
 new file mode 100644
-index 00000000..92e1529f
 --- /dev/null
 +++ b/arch/wasm/include/asm/dma-mapping.h
 @@ -0,0 +1,9 @@
@@ -1326,7 +1309,6 @@ index 00000000..92e1529f
 +#endif
 diff --git a/arch/wasm/include/asm/elf.h b/arch/wasm/include/asm/elf.h
 new file mode 100644
-index 00000000..fc3631e5
 --- /dev/null
 +++ b/arch/wasm/include/asm/elf.h
 @@ -0,0 +1,71 @@
@@ -1403,7 +1385,6 @@ index 00000000..fc3631e5
 +#endif /* _ASM_WASM_ELF_H */
 diff --git a/arch/wasm/include/asm/entry-common.h b/arch/wasm/include/asm/entry-common.h
 new file mode 100644
-index 00000000..3775f0c6
 --- /dev/null
 +++ b/arch/wasm/include/asm/entry-common.h
 @@ -0,0 +1,39 @@
@@ -1448,7 +1429,6 @@ index 00000000..3775f0c6
 +#endif /* _ASM_WASM_ENTRY_COMMON_H */
 diff --git a/arch/wasm/include/asm/entry.h b/arch/wasm/include/asm/entry.h
 new file mode 100644
-index 00000000..4f3ea2ed
 --- /dev/null
 +++ b/arch/wasm/include/asm/entry.h
 @@ -0,0 +1,24 @@
@@ -1478,7 +1458,6 @@ index 00000000..4f3ea2ed
 +#endif /* _ASM_WASM_ENTRY_H */
 diff --git a/arch/wasm/include/asm/futex.h b/arch/wasm/include/asm/futex.h
 new file mode 100644
-index 00000000..37714a8b
 --- /dev/null
 +++ b/arch/wasm/include/asm/futex.h
 @@ -0,0 +1,88 @@
@@ -1572,7 +1551,6 @@ index 00000000..37714a8b
 +#endif /* _ASM_WASM_FUTEX_H */
 diff --git a/arch/wasm/include/asm/hwcap.h b/arch/wasm/include/asm/hwcap.h
 new file mode 100644
-index 00000000..4fc957f3
 --- /dev/null
 +++ b/arch/wasm/include/asm/hwcap.h
 @@ -0,0 +1,25 @@
@@ -1603,7 +1581,6 @@ index 00000000..4fc957f3
 +#endif /* _ASM_WASM_HWCAP_H */
 diff --git a/arch/wasm/include/asm/io.h b/arch/wasm/include/asm/io.h
 new file mode 100644
-index 00000000..fb3808c5
 --- /dev/null
 +++ b/arch/wasm/include/asm/io.h
 @@ -0,0 +1,28 @@
@@ -1637,7 +1614,6 @@ index 00000000..fb3808c5
 +#endif /* _ASM_WASM_IO_H */
 diff --git a/arch/wasm/include/asm/irq.h b/arch/wasm/include/asm/irq.h
 new file mode 100644
-index 00000000..7a050069
 --- /dev/null
 +++ b/arch/wasm/include/asm/irq.h
 @@ -0,0 +1,62 @@
@@ -1705,7 +1681,6 @@ index 00000000..7a050069
 +#endif /* _ASM_WASM_IRQ_H */
 diff --git a/arch/wasm/include/asm/irq_work.h b/arch/wasm/include/asm/irq_work.h
 new file mode 100644
-index 00000000..45377053
 --- /dev/null
 +++ b/arch/wasm/include/asm/irq_work.h
 @@ -0,0 +1,15 @@
@@ -1726,7 +1701,6 @@ index 00000000..45377053
 +#endif /* _ASM_WASM_IRQ_WORK_H */
 diff --git a/arch/wasm/include/asm/irqflags.h b/arch/wasm/include/asm/irqflags.h
 new file mode 100644
-index 00000000..c69c2059
 --- /dev/null
 +++ b/arch/wasm/include/asm/irqflags.h
 @@ -0,0 +1,98 @@
@@ -1830,7 +1804,6 @@ index 00000000..c69c2059
 +#endif /* _ASM_WASM_IRQFLAGS_H */
 diff --git a/arch/wasm/include/asm/kw_emu.h b/arch/wasm/include/asm/kw_emu.h
 new file mode 100644
-index 00000000..6e6c916f
 --- /dev/null
 +++ b/arch/wasm/include/asm/kw_emu.h
 @@ -0,0 +1,252 @@
@@ -2088,7 +2061,6 @@ index 00000000..6e6c916f
 +#endif /* KW_EMU_H */
 diff --git a/arch/wasm/include/asm/kwcpu.h b/arch/wasm/include/asm/kwcpu.h
 new file mode 100644
-index 00000000..f245df77
 --- /dev/null
 +++ b/arch/wasm/include/asm/kwcpu.h
 @@ -0,0 +1,23 @@
@@ -2117,7 +2089,6 @@ index 00000000..f245df77
 +#endif /* _ASM_WASM_KWCPU_H */
 diff --git a/arch/wasm/include/asm/kwprof.h b/arch/wasm/include/asm/kwprof.h
 new file mode 100644
-index 00000000..4daed466
 --- /dev/null
 +++ b/arch/wasm/include/asm/kwprof.h
 @@ -0,0 +1,106 @@
@@ -2229,7 +2200,6 @@ index 00000000..4daed466
 +#endif /* _ASM_WASM_KWPROF_H */
 diff --git a/arch/wasm/include/asm/linkage.h b/arch/wasm/include/asm/linkage.h
 new file mode 100644
-index 00000000..1973066d
 --- /dev/null
 +++ b/arch/wasm/include/asm/linkage.h
 @@ -0,0 +1,18 @@
@@ -2253,7 +2223,6 @@ index 00000000..1973066d
 +#endif /* _ASM_WASM_LINKAGE_H */
 diff --git a/arch/wasm/include/asm/mmu.h b/arch/wasm/include/asm/mmu.h
 new file mode 100644
-index 00000000..75a439b9
 --- /dev/null
 +++ b/arch/wasm/include/asm/mmu.h
 @@ -0,0 +1,10 @@
@@ -2269,7 +2238,6 @@ index 00000000..75a439b9
 +#endif /* _ASM_WASM_MMU_H */
 diff --git a/arch/wasm/include/asm/mmu_context.h b/arch/wasm/include/asm/mmu_context.h
 new file mode 100644
-index 00000000..8a1bb0a9
 --- /dev/null
 +++ b/arch/wasm/include/asm/mmu_context.h
 @@ -0,0 +1,48 @@
@@ -2323,7 +2291,6 @@ index 00000000..8a1bb0a9
 +#endif /* _ASM_WASM_MMU_CONTEXT_H */
 diff --git a/arch/wasm/include/asm/page.h b/arch/wasm/include/asm/page.h
 new file mode 100644
-index 00000000..f1678a86
 --- /dev/null
 +++ b/arch/wasm/include/asm/page.h
 @@ -0,0 +1,92 @@
@@ -2421,7 +2388,6 @@ index 00000000..f1678a86
 +#endif /* _ASM_WASM_PAGE_H */
 diff --git a/arch/wasm/include/asm/panic.h b/arch/wasm/include/asm/panic.h
 new file mode 100644
-index 00000000..52ad0fa3
 --- /dev/null
 +++ b/arch/wasm/include/asm/panic.h
 @@ -0,0 +1,15 @@
@@ -2442,7 +2408,6 @@ index 00000000..52ad0fa3
 +#endif /* _ASM_WASM_PANIC_H */
 diff --git a/arch/wasm/include/asm/park.h b/arch/wasm/include/asm/park.h
 new file mode 100644
-index 00000000..a3fd424a
 --- /dev/null
 +++ b/arch/wasm/include/asm/park.h
 @@ -0,0 +1,74 @@
@@ -2522,7 +2487,6 @@ index 00000000..a3fd424a
 +#endif /* _ASM_WASM_PARK_H */
 diff --git a/arch/wasm/include/asm/pgalloc.h b/arch/wasm/include/asm/pgalloc.h
 new file mode 100644
-index 00000000..d89a316b
 --- /dev/null
 +++ b/arch/wasm/include/asm/pgalloc.h
 @@ -0,0 +1,97 @@
@@ -2625,7 +2589,6 @@ index 00000000..d89a316b
 +#endif /* _ASM_WASM_PGALLOC_H */
 diff --git a/arch/wasm/include/asm/pgtable.h b/arch/wasm/include/asm/pgtable.h
 new file mode 100644
-index 00000000..0760f17b
 --- /dev/null
 +++ b/arch/wasm/include/asm/pgtable.h
 @@ -0,0 +1,598 @@
@@ -3229,7 +3192,6 @@ index 00000000..0760f17b
 +#endif /* _ASM_WASM_PGTABLE_H */
 diff --git a/arch/wasm/include/asm/processor.h b/arch/wasm/include/asm/processor.h
 new file mode 100644
-index 00000000..f6fafb93
 --- /dev/null
 +++ b/arch/wasm/include/asm/processor.h
 @@ -0,0 +1,103 @@
@@ -3338,7 +3300,6 @@ index 00000000..f6fafb93
 +#endif /* _ASM_WASM_PROCESSOR_H */
 diff --git a/arch/wasm/include/asm/ptrace.h b/arch/wasm/include/asm/ptrace.h
 new file mode 100644
-index 00000000..1e8b9a76
 --- /dev/null
 +++ b/arch/wasm/include/asm/ptrace.h
 @@ -0,0 +1,72 @@
@@ -3416,7 +3377,6 @@ index 00000000..1e8b9a76
 +#endif /* _ASM_WASM_PTRACE_H */
 diff --git a/arch/wasm/include/asm/random.h b/arch/wasm/include/asm/random.h
 new file mode 100644
-index 00000000..c1121500
 --- /dev/null
 +++ b/arch/wasm/include/asm/random.h
 @@ -0,0 +1,9 @@
@@ -3431,7 +3391,6 @@ index 00000000..c1121500
 +#endif /* _ASM_WASM_RANDOM_H */
 diff --git a/arch/wasm/include/asm/rwonce.h b/arch/wasm/include/asm/rwonce.h
 new file mode 100644
-index 00000000..5a938bbd
 --- /dev/null
 +++ b/arch/wasm/include/asm/rwonce.h
 @@ -0,0 +1,5 @@
@@ -3442,7 +3401,6 @@ index 00000000..5a938bbd
 +#endif
 diff --git a/arch/wasm/include/asm/seccomp.h b/arch/wasm/include/asm/seccomp.h
 new file mode 100644
-index 00000000..18447041
 --- /dev/null
 +++ b/arch/wasm/include/asm/seccomp.h
 @@ -0,0 +1,17 @@
@@ -3465,7 +3423,6 @@ index 00000000..18447041
 +#endif /* _ASM_WASM_SECCOMP_H */
 diff --git a/arch/wasm/include/asm/shmparam.h b/arch/wasm/include/asm/shmparam.h
 new file mode 100644
-index 00000000..f9613d58
 --- /dev/null
 +++ b/arch/wasm/include/asm/shmparam.h
 @@ -0,0 +1,5 @@
@@ -3476,7 +3433,6 @@ index 00000000..f9613d58
 +#endif
 diff --git a/arch/wasm/include/asm/smp.h b/arch/wasm/include/asm/smp.h
 new file mode 100644
-index 00000000..271a8bac
 --- /dev/null
 +++ b/arch/wasm/include/asm/smp.h
 @@ -0,0 +1,73 @@
@@ -3555,7 +3511,6 @@ index 00000000..271a8bac
 +#endif /* _ASM_WASM_SMP_H */
 diff --git a/arch/wasm/include/asm/spinlock.h b/arch/wasm/include/asm/spinlock.h
 new file mode 100644
-index 00000000..57a26d61
 --- /dev/null
 +++ b/arch/wasm/include/asm/spinlock.h
 @@ -0,0 +1,96 @@
@@ -3657,7 +3612,6 @@ index 00000000..57a26d61
 +#endif /* _ASM_WASM_SPINLOCK_H */
 diff --git a/arch/wasm/include/asm/spinlock_types.h b/arch/wasm/include/asm/spinlock_types.h
 new file mode 100644
-index 00000000..0fd82cb0
 --- /dev/null
 +++ b/arch/wasm/include/asm/spinlock_types.h
 @@ -0,0 +1,21 @@
@@ -3684,7 +3638,6 @@ index 00000000..0fd82cb0
 +#endif
 diff --git a/arch/wasm/include/asm/stacktrace.h b/arch/wasm/include/asm/stacktrace.h
 new file mode 100644
-index 00000000..ad350617
 --- /dev/null
 +++ b/arch/wasm/include/asm/stacktrace.h
 @@ -0,0 +1,16 @@
@@ -3706,7 +3659,6 @@ index 00000000..ad350617
 +#endif /* _ASM_WASM_STACKTRACE_H */
 diff --git a/arch/wasm/include/asm/string.h b/arch/wasm/include/asm/string.h
 new file mode 100644
-index 00000000..eea2193f
 --- /dev/null
 +++ b/arch/wasm/include/asm/string.h
 @@ -0,0 +1,30 @@
@@ -3742,7 +3694,6 @@ index 00000000..eea2193f
 +#endif /* _ASM_WASM_STRING_H */
 diff --git a/arch/wasm/include/asm/syscall.h b/arch/wasm/include/asm/syscall.h
 new file mode 100644
-index 00000000..aab37fe4
 --- /dev/null
 +++ b/arch/wasm/include/asm/syscall.h
 @@ -0,0 +1,117 @@
@@ -3865,7 +3816,6 @@ index 00000000..aab37fe4
 +#endif /* _ASM_WASM_SYSCALL_H */
 diff --git a/arch/wasm/include/asm/syscall_wrapper.h b/arch/wasm/include/asm/syscall_wrapper.h
 new file mode 100644
-index 00000000..d7cc8c53
 --- /dev/null
 +++ b/arch/wasm/include/asm/syscall_wrapper.h
 @@ -0,0 +1,68 @@
@@ -3939,7 +3889,6 @@ index 00000000..d7cc8c53
 +#endif /* __ASM_SYSCALL_WRAPPER_H */
 diff --git a/arch/wasm/include/asm/thread_info.h b/arch/wasm/include/asm/thread_info.h
 new file mode 100644
-index 00000000..3c96526e
 --- /dev/null
 +++ b/arch/wasm/include/asm/thread_info.h
 @@ -0,0 +1,99 @@
@@ -4044,7 +3993,6 @@ index 00000000..3c96526e
 +#endif /* _ASM_WASM_THREAD_INFO_H */
 diff --git a/arch/wasm/include/asm/time.h b/arch/wasm/include/asm/time.h
 new file mode 100644
-index 00000000..3845ef11
 --- /dev/null
 +++ b/arch/wasm/include/asm/time.h
 @@ -0,0 +1,19 @@
@@ -4069,7 +4017,6 @@ index 00000000..3845ef11
 +#endif /* _ASM_WASM_TIME_H */
 diff --git a/arch/wasm/include/asm/tlbflush.h b/arch/wasm/include/asm/tlbflush.h
 new file mode 100644
-index 00000000..9c4af728
 --- /dev/null
 +++ b/arch/wasm/include/asm/tlbflush.h
 @@ -0,0 +1,33 @@
@@ -4108,7 +4055,6 @@ index 00000000..9c4af728
 +#endif /* _ASM_WASM_TLBFLUSH_H */
 diff --git a/arch/wasm/include/asm/uaccess.h b/arch/wasm/include/asm/uaccess.h
 new file mode 100644
-index 00000000..01b4b22c
 --- /dev/null
 +++ b/arch/wasm/include/asm/uaccess.h
 @@ -0,0 +1,273 @@
@@ -4387,7 +4333,6 @@ index 00000000..01b4b22c
 +#endif /* _ASM_WASM_UACCESS_H */
 diff --git a/arch/wasm/include/asm/unistd.h b/arch/wasm/include/asm/unistd.h
 new file mode 100644
-index 00000000..8c7e4780
 --- /dev/null
 +++ b/arch/wasm/include/asm/unistd.h
 @@ -0,0 +1,4 @@
@@ -4397,7 +4342,6 @@ index 00000000..8c7e4780
 +#define NR_syscalls (__NR_syscalls)
 diff --git a/arch/wasm/include/asm/vdso/clocksource.h b/arch/wasm/include/asm/vdso/clocksource.h
 new file mode 100644
-index 00000000..3dff3ea1
 --- /dev/null
 +++ b/arch/wasm/include/asm/vdso/clocksource.h
 @@ -0,0 +1,13 @@
@@ -4416,7 +4360,6 @@ index 00000000..3dff3ea1
 +#endif /* __ASM_WASM_VDSO_CLOCKSOURCE_H */
 diff --git a/arch/wasm/include/asm/vdso/gettimeofday.h b/arch/wasm/include/asm/vdso/gettimeofday.h
 new file mode 100644
-index 00000000..2acb4f74
 --- /dev/null
 +++ b/arch/wasm/include/asm/vdso/gettimeofday.h
 @@ -0,0 +1,12 @@
@@ -4434,7 +4377,6 @@ index 00000000..2acb4f74
 +#endif /* __ASM_WASM_VDSO_GETTIMEOFDAY_H */
 diff --git a/arch/wasm/include/asm/vdso/processor.h b/arch/wasm/include/asm/vdso/processor.h
 new file mode 100644
-index 00000000..34c045b0
 --- /dev/null
 +++ b/arch/wasm/include/asm/vdso/processor.h
 @@ -0,0 +1,11 @@
@@ -4451,7 +4393,6 @@ index 00000000..34c045b0
 +#endif /* __ASM_WASM_VDSO_PROCESSOR_H */
 diff --git a/arch/wasm/include/asm/vdso/vsyscall.h b/arch/wasm/include/asm/vdso/vsyscall.h
 new file mode 100644
-index 00000000..73c26aaa
 --- /dev/null
 +++ b/arch/wasm/include/asm/vdso/vsyscall.h
 @@ -0,0 +1,14 @@
@@ -4471,7 +4412,6 @@ index 00000000..73c26aaa
 +#endif /* __ASM_WASM_VDSO_VSYSCALL_H */
 diff --git a/arch/wasm/include/asm/vmalloc.h b/arch/wasm/include/asm/vmalloc.h
 new file mode 100644
-index 00000000..f1c2216f
 --- /dev/null
 +++ b/arch/wasm/include/asm/vmalloc.h
 @@ -0,0 +1,6 @@
@@ -4483,7 +4423,6 @@ index 00000000..f1c2216f
 +#endif /* _ASM_WASM_VMALLOC_H */
 diff --git a/arch/wasm/include/asm/wasi.h b/arch/wasm/include/asm/wasi.h
 new file mode 100644
-index 00000000..5d48bd33
 --- /dev/null
 +++ b/arch/wasm/include/asm/wasi.h
 @@ -0,0 +1,143 @@
@@ -4632,7 +4571,6 @@ index 00000000..5d48bd33
 +#endif /* _ASM_WASM_WASI_H */
 diff --git a/arch/wasm/include/asm/wasm.h b/arch/wasm/include/asm/wasm.h
 new file mode 100644
-index 00000000..3ed11813
 --- /dev/null
 +++ b/arch/wasm/include/asm/wasm.h
 @@ -0,0 +1,134 @@
@@ -4772,7 +4710,6 @@ index 00000000..3ed11813
 +#endif /* _ASM_WASM_WASM_H */
 diff --git a/arch/wasm/include/uapi/asm/Kbuild b/arch/wasm/include/uapi/asm/Kbuild
 new file mode 100644
-index 00000000..d8e394b8
 --- /dev/null
 +++ b/arch/wasm/include/uapi/asm/Kbuild
 @@ -0,0 +1,2 @@
@@ -4780,7 +4717,6 @@ index 00000000..d8e394b8
 +syscall-y += unistd_64.h
 diff --git a/arch/wasm/include/uapi/asm/auxvec.h b/arch/wasm/include/uapi/asm/auxvec.h
 new file mode 100644
-index 00000000..743c0b84
 --- /dev/null
 +++ b/arch/wasm/include/uapi/asm/auxvec.h
 @@ -0,0 +1,26 @@
@@ -4812,7 +4748,6 @@ index 00000000..743c0b84
 +#endif
 diff --git a/arch/wasm/include/uapi/asm/bitsperlong.h b/arch/wasm/include/uapi/asm/bitsperlong.h
 new file mode 100644
-index 00000000..4b88a277
 --- /dev/null
 +++ b/arch/wasm/include/uapi/asm/bitsperlong.h
 @@ -0,0 +1,14 @@
@@ -4832,7 +4767,6 @@ index 00000000..4b88a277
 +#endif /* _UAPI_ASM_WASM_BITSPERLONG_H */
 diff --git a/arch/wasm/include/uapi/asm/byteorder.h b/arch/wasm/include/uapi/asm/byteorder.h
 new file mode 100644
-index 00000000..9d0c5444
 --- /dev/null
 +++ b/arch/wasm/include/uapi/asm/byteorder.h
 @@ -0,0 +1,12 @@
@@ -4850,7 +4784,6 @@ index 00000000..9d0c5444
 +#endif /* _UAPI_ASM_WASM_BYTEORDER_H */
 diff --git a/arch/wasm/include/uapi/asm/fcntl.h b/arch/wasm/include/uapi/asm/fcntl.h
 new file mode 100644
-index 00000000..e503fdb7
 --- /dev/null
 +++ b/arch/wasm/include/uapi/asm/fcntl.h
 @@ -0,0 +1,30 @@
@@ -4886,7 +4819,6 @@ index 00000000..e503fdb7
 +#endif
 diff --git a/arch/wasm/include/uapi/asm/hwcap.h b/arch/wasm/include/uapi/asm/hwcap.h
 new file mode 100644
-index 00000000..10272ddb
 --- /dev/null
 +++ b/arch/wasm/include/uapi/asm/hwcap.h
 @@ -0,0 +1,159 @@
@@ -5051,7 +4983,6 @@ index 00000000..10272ddb
 +#endif /* _UAPI__ASM_HWCAP_H */
 diff --git a/arch/wasm/include/uapi/asm/mman.h b/arch/wasm/include/uapi/asm/mman.h
 new file mode 100644
-index 00000000..e7e0c821
 --- /dev/null
 +++ b/arch/wasm/include/uapi/asm/mman.h
 @@ -0,0 +1,19 @@
@@ -5076,7 +5007,6 @@ index 00000000..e7e0c821
 +#endif /* ! _UAPI__ASM_MMAN_H */
 diff --git a/arch/wasm/include/uapi/asm/param.h b/arch/wasm/include/uapi/asm/param.h
 new file mode 100644
-index 00000000..b115c555
 --- /dev/null
 +++ b/arch/wasm/include/uapi/asm/param.h
 @@ -0,0 +1,24 @@
@@ -5106,7 +5036,6 @@ index 00000000..b115c555
 +#endif
 diff --git a/arch/wasm/include/uapi/asm/posix_types.h b/arch/wasm/include/uapi/asm/posix_types.h
 new file mode 100644
-index 00000000..b1c2e0df
 --- /dev/null
 +++ b/arch/wasm/include/uapi/asm/posix_types.h
 @@ -0,0 +1,11 @@
@@ -5123,7 +5052,6 @@ index 00000000..b1c2e0df
 +#endif /*  __ASM_POSIX_TYPES_H */
 diff --git a/arch/wasm/include/uapi/asm/ptrace.h b/arch/wasm/include/uapi/asm/ptrace.h
 new file mode 100644
-index 00000000..97453a06
 --- /dev/null
 +++ b/arch/wasm/include/uapi/asm/ptrace.h
 @@ -0,0 +1,336 @@
@@ -5465,7 +5393,6 @@ index 00000000..97453a06
 +#endif /* _UAPI__ASM_PTRACE_H */
 diff --git a/arch/wasm/include/uapi/asm/setup.h b/arch/wasm/include/uapi/asm/setup.h
 new file mode 100644
-index 00000000..de4a784f
 --- /dev/null
 +++ b/arch/wasm/include/uapi/asm/setup.h
 @@ -0,0 +1,8 @@
@@ -5479,7 +5406,6 @@ index 00000000..de4a784f
 +#endif /* _UAPI_ASM_WASM_SETUP_H */
 diff --git a/arch/wasm/include/uapi/asm/sigcontext.h b/arch/wasm/include/uapi/asm/sigcontext.h
 new file mode 100644
-index 00000000..d250ca7a
 --- /dev/null
 +++ b/arch/wasm/include/uapi/asm/sigcontext.h
 @@ -0,0 +1,358 @@
@@ -5843,7 +5769,6 @@ index 00000000..d250ca7a
 +#endif /* _UAPI__ASM_SIGCONTEXT_H */
 diff --git a/arch/wasm/include/uapi/asm/siginfo.h b/arch/wasm/include/uapi/asm/siginfo.h
 new file mode 100644
-index 00000000..7f31e118
 --- /dev/null
 +++ b/arch/wasm/include/uapi/asm/siginfo.h
 @@ -0,0 +1,5 @@
@@ -5854,7 +5779,6 @@ index 00000000..7f31e118
 +#endif
 diff --git a/arch/wasm/include/uapi/asm/signal.h b/arch/wasm/include/uapi/asm/signal.h
 new file mode 100644
-index 00000000..bdf0cfb0
 --- /dev/null
 +++ b/arch/wasm/include/uapi/asm/signal.h
 @@ -0,0 +1,28 @@
@@ -5888,14 +5812,12 @@ index 00000000..bdf0cfb0
 +#endif
 diff --git a/arch/wasm/include/uapi/asm/stat.h b/arch/wasm/include/uapi/asm/stat.h
 new file mode 100644
-index 00000000..3dc90fa9
 --- /dev/null
 +++ b/arch/wasm/include/uapi/asm/stat.h
 @@ -0,0 +1 @@
 +#include <asm-generic/stat.h>
 diff --git a/arch/wasm/include/uapi/asm/statfs.h b/arch/wasm/include/uapi/asm/statfs.h
 new file mode 100644
-index 00000000..615357b6
 --- /dev/null
 +++ b/arch/wasm/include/uapi/asm/statfs.h
 @@ -0,0 +1,24 @@
@@ -5925,7 +5847,6 @@ index 00000000..615357b6
 +#endif
 diff --git a/arch/wasm/include/uapi/asm/sve_context.h b/arch/wasm/include/uapi/asm/sve_context.h
 new file mode 100644
-index 00000000..72aefc08
 --- /dev/null
 +++ b/arch/wasm/include/uapi/asm/sve_context.h
 @@ -0,0 +1,64 @@
@@ -5995,7 +5916,6 @@ index 00000000..72aefc08
 +#endif /* ! _UAPI__ASM_SVE_CONTEXT_H */
 diff --git a/arch/wasm/include/uapi/asm/ucontext.h b/arch/wasm/include/uapi/asm/ucontext.h
 new file mode 100644
-index 00000000..ee02721a
 --- /dev/null
 +++ b/arch/wasm/include/uapi/asm/ucontext.h
 @@ -0,0 +1,33 @@
@@ -6034,7 +5954,6 @@ index 00000000..ee02721a
 +#endif /* _UAPI__ASM_UCONTEXT_H */
 diff --git a/arch/wasm/include/uapi/asm/unistd.h b/arch/wasm/include/uapi/asm/unistd.h
 new file mode 100644
-index 00000000..c6f06896
 --- /dev/null
 +++ b/arch/wasm/include/uapi/asm/unistd.h
 @@ -0,0 +1,2 @@
@@ -6042,7 +5961,6 @@ index 00000000..c6f06896
 +#include <asm-generic/unistd.h>
 diff --git a/arch/wasm/kernel/Makefile b/arch/wasm/kernel/Makefile
 new file mode 100644
-index 00000000..ae094b89
 --- /dev/null
 +++ b/arch/wasm/kernel/Makefile
 @@ -0,0 +1,31 @@
@@ -6079,7 +5997,6 @@ index 00000000..ae094b89
 +endif
 diff --git a/arch/wasm/kernel/Makefile.syscalls b/arch/wasm/kernel/Makefile.syscalls
 new file mode 100644
-index 00000000..1f43de85
 --- /dev/null
 +++ b/arch/wasm/kernel/Makefile.syscalls
 @@ -0,0 +1,6 @@
@@ -6091,7 +6008,6 @@ index 00000000..1f43de85
 +syscall_abis_64 += renameat rlimit memfd_secret
 diff --git a/arch/wasm/kernel/asm-offsets.c b/arch/wasm/kernel/asm-offsets.c
 new file mode 100644
-index 00000000..5e4bf9ca
 --- /dev/null
 +++ b/arch/wasm/kernel/asm-offsets.c
 @@ -0,0 +1,21 @@
@@ -6118,7 +6034,6 @@ index 00000000..5e4bf9ca
 +}
 diff --git a/arch/wasm/kernel/cpu.c b/arch/wasm/kernel/cpu.c
 new file mode 100644
-index 00000000..37f11976
 --- /dev/null
 +++ b/arch/wasm/kernel/cpu.c
 @@ -0,0 +1,199 @@
@@ -6323,7 +6238,6 @@ index 00000000..37f11976
 +#endif /* CONFIG_PROC_FS */
 diff --git a/arch/wasm/kernel/dma.c b/arch/wasm/kernel/dma.c
 new file mode 100644
-index 00000000..475084f3
 --- /dev/null
 +++ b/arch/wasm/kernel/dma.c
 @@ -0,0 +1,77 @@
@@ -6406,7 +6320,6 @@ index 00000000..475084f3
 +}
 diff --git a/arch/wasm/kernel/entry.S b/arch/wasm/kernel/entry.S
 new file mode 100644
-index 00000000..a7863027
 --- /dev/null
 +++ b/arch/wasm/kernel/entry.S
 @@ -0,0 +1,174 @@
@@ -6586,7 +6499,6 @@ index 00000000..a7863027
 +	end_function
 diff --git a/arch/wasm/kernel/head.S b/arch/wasm/kernel/head.S
 new file mode 100644
-index 00000000..98cb0d94
 --- /dev/null
 +++ b/arch/wasm/kernel/head.S
 @@ -0,0 +1,45 @@
@@ -6637,10 +6549,9 @@ index 00000000..98cb0d94
 +	end_function
 diff --git a/arch/wasm/kernel/irq.c b/arch/wasm/kernel/irq.c
 new file mode 100644
-index 00000000..72a245b8
 --- /dev/null
 +++ b/arch/wasm/kernel/irq.c
-@@ -0,0 +1,387 @@
+@@ -0,0 +1,391 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +/*
 + * Interrupts. There is no asynchronous delivery: pending "interrupts" (the
@@ -6938,7 +6849,7 @@ index 00000000..72a245b8
 +	wasm_idle(timeout);
 +}
 +
-+/* Called with interrupts disabled; the generic idle loop re-enables them. */
++/* Called with interrupts disabled; Linux 3.18 expects them enabled on return. */
 +void arch_cpu_idle(void)
 +{
 +	struct pt_regs regs = { .kernel = 1, .irqflags = ARCH_IRQ_ENABLED,
@@ -6953,8 +6864,10 @@ index 00000000..72a245b8
 +	 */
 +	if (unlikely(READ_ONCE(kw_park_final))) {
 +#ifdef CONFIG_SMP
-+		if (kw_park_rendezvous())
++		if (kw_park_rendezvous()) {
++			local_irq_enable();
 +			return;
++		}
 +		/* Held for a while, perhaps: the timer may be due by now. */
 +		timeout = wasm_timer_timeout();
 +		if (timeout < 0 || timeout > KW_PARK_POLL_NS)
@@ -6963,6 +6876,7 @@ index 00000000..72a245b8
 +		state = irqentry_enter(&regs);
 +		kw_park_idle();
 +		irqentry_exit(&regs, state);
++		local_irq_enable();
 +		return;
 +#endif
 +	}
@@ -6986,6 +6900,7 @@ index 00000000..72a245b8
 +	state = irqentry_enter(&regs);
 +	wasm_poll_irqs(&regs);
 +	irqentry_exit(&regs, state);
++	local_irq_enable();
 +}
 +
 +#ifdef CONFIG_SMP
@@ -7030,7 +6945,6 @@ index 00000000..72a245b8
 +#endif
 diff --git a/arch/wasm/kernel/irqflags.c b/arch/wasm/kernel/irqflags.c
 new file mode 100644
-index 00000000..2cce4b92
 --- /dev/null
 +++ b/arch/wasm/kernel/irqflags.c
 @@ -0,0 +1,10 @@
@@ -7046,7 +6960,6 @@ index 00000000..2cce4b92
 +#endif
 diff --git a/arch/wasm/kernel/kwemu_stub.c b/arch/wasm/kernel/kwemu_stub.c
 new file mode 100644
-index 00000000..f47a82df
 --- /dev/null
 +++ b/arch/wasm/kernel/kwemu_stub.c
 @@ -0,0 +1,51 @@
@@ -7103,7 +7016,6 @@ index 00000000..f47a82df
 +}
 diff --git a/arch/wasm/kernel/park.c b/arch/wasm/kernel/park.c
 new file mode 100644
-index 00000000..c4c3325d
 --- /dev/null
 +++ b/arch/wasm/kernel/park.c
 @@ -0,0 +1,1278 @@
@@ -8387,7 +8299,6 @@ index 00000000..c4c3325d
 +device_initcall(kw_park_init);
 diff --git a/arch/wasm/kernel/process.c b/arch/wasm/kernel/process.c
 new file mode 100644
-index 00000000..ca5ecad5
 --- /dev/null
 +++ b/arch/wasm/kernel/process.c
 @@ -0,0 +1,523 @@
@@ -8916,7 +8827,6 @@ index 00000000..ca5ecad5
 +}
 diff --git a/arch/wasm/kernel/prof.c b/arch/wasm/kernel/prof.c
 new file mode 100644
-index 00000000..2ab4e1f8
 --- /dev/null
 +++ b/arch/wasm/kernel/prof.c
 @@ -0,0 +1,52 @@
@@ -8974,7 +8884,6 @@ index 00000000..2ab4e1f8
 +}
 diff --git a/arch/wasm/kernel/ptrace.c b/arch/wasm/kernel/ptrace.c
 new file mode 100644
-index 00000000..af2ed42d
 --- /dev/null
 +++ b/arch/wasm/kernel/ptrace.c
 @@ -0,0 +1,229 @@
@@ -9209,10 +9118,9 @@ index 00000000..af2ed42d
 +}
 diff --git a/arch/wasm/kernel/random.c b/arch/wasm/kernel/random.c
 new file mode 100644
-index 00000000..2c8fe2d6
 --- /dev/null
 +++ b/arch/wasm/kernel/random.c
-@@ -0,0 +1,20 @@
+@@ -0,0 +1,30 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +
 +#include <linux/random.h>
@@ -9245,7 +9153,6 @@ index 00000000..2c8fe2d6
 +late_initcall(kw_seed_crng);
 diff --git a/arch/wasm/kernel/reboot.c b/arch/wasm/kernel/reboot.c
 new file mode 100644
-index 00000000..4ae5adb9
 --- /dev/null
 +++ b/arch/wasm/kernel/reboot.c
 @@ -0,0 +1,37 @@
@@ -9288,7 +9195,6 @@ index 00000000..4ae5adb9
 +}
 diff --git a/arch/wasm/kernel/setup.c b/arch/wasm/kernel/setup.c
 new file mode 100644
-index 00000000..e4407c62
 --- /dev/null
 +++ b/arch/wasm/kernel/setup.c
 @@ -0,0 +1,78 @@
@@ -9372,7 +9278,6 @@ index 00000000..e4407c62
 +}
 diff --git a/arch/wasm/kernel/signal.c b/arch/wasm/kernel/signal.c
 new file mode 100644
-index 00000000..25f6f8ab
 --- /dev/null
 +++ b/arch/wasm/kernel/signal.c
 @@ -0,0 +1,325 @@
@@ -9703,7 +9608,6 @@ index 00000000..25f6f8ab
 +arch_initcall(init_signal_minsigstksz);
 diff --git a/arch/wasm/kernel/smp.c b/arch/wasm/kernel/smp.c
 new file mode 100644
-index 00000000..1f8ba726
 --- /dev/null
 +++ b/arch/wasm/kernel/smp.c
 @@ -0,0 +1,314 @@
@@ -10023,7 +9927,6 @@ index 00000000..1f8ba726
 +}
 diff --git a/arch/wasm/kernel/sync.c b/arch/wasm/kernel/sync.c
 new file mode 100644
-index 00000000..1c20de52
 --- /dev/null
 +++ b/arch/wasm/kernel/sync.c
 @@ -0,0 +1,110 @@
@@ -10139,7 +10042,6 @@ index 00000000..1c20de52
 +device_initcall(wasm_sync_init);
 diff --git a/arch/wasm/kernel/sys.c b/arch/wasm/kernel/sys.c
 new file mode 100644
-index 00000000..4c05423c
 --- /dev/null
 +++ b/arch/wasm/kernel/sys.c
 @@ -0,0 +1,27 @@
@@ -10172,7 +10074,6 @@ index 00000000..4c05423c
 +}
 diff --git a/arch/wasm/kernel/syscall_table.c b/arch/wasm/kernel/syscall_table.c
 new file mode 100644
-index 00000000..dfd91653
 --- /dev/null
 +++ b/arch/wasm/kernel/syscall_table.c
 @@ -0,0 +1,20 @@
@@ -10198,7 +10099,6 @@ index 00000000..dfd91653
 +};
 diff --git a/arch/wasm/kernel/time.c b/arch/wasm/kernel/time.c
 new file mode 100644
-index 00000000..8e20e55a
 --- /dev/null
 +++ b/arch/wasm/kernel/time.c
 @@ -0,0 +1,135 @@
@@ -10339,7 +10239,6 @@ index 00000000..8e20e55a
 +}
 diff --git a/arch/wasm/kernel/traps.c b/arch/wasm/kernel/traps.c
 new file mode 100644
-index 00000000..8b91c423
 --- /dev/null
 +++ b/arch/wasm/kernel/traps.c
 @@ -0,0 +1,344 @@
@@ -10689,7 +10588,6 @@ index 00000000..8b91c423
 +}
 diff --git a/arch/wasm/kernel/vmlinux.lds.S b/arch/wasm/kernel/vmlinux.lds.S
 new file mode 100644
-index 00000000..ca29bfa3
 --- /dev/null
 +++ b/arch/wasm/kernel/vmlinux.lds.S
 @@ -0,0 +1,189 @@
@@ -10884,7 +10782,6 @@ index 00000000..ca29bfa3
 +init_stack = init_thread_union;
 diff --git a/arch/wasm/kernel/wait.c b/arch/wasm/kernel/wait.c
 new file mode 100644
-index 00000000..6654cfc0
 --- /dev/null
 +++ b/arch/wasm/kernel/wait.c
 @@ -0,0 +1,270 @@
@@ -11160,7 +11057,6 @@ index 00000000..6654cfc0
 +EXPORT_SYMBOL(kw_spin_step);
 diff --git a/arch/wasm/kernel/wasi.c b/arch/wasm/kernel/wasi.c
 new file mode 100644
-index 00000000..205a2df1
 --- /dev/null
 +++ b/arch/wasm/kernel/wasi.c
 @@ -0,0 +1,384 @@
@@ -11550,7 +11446,6 @@ index 00000000..205a2df1
 +#endif
 diff --git a/arch/wasm/lib/Makefile b/arch/wasm/lib/Makefile
 new file mode 100644
-index 00000000..66afbee2
 --- /dev/null
 +++ b/arch/wasm/lib/Makefile
 @@ -0,0 +1,4 @@
@@ -11560,7 +11455,6 @@ index 00000000..66afbee2
 +lib-y += multi3.o
 diff --git a/arch/wasm/lib/delay.c b/arch/wasm/lib/delay.c
 new file mode 100644
-index 00000000..3b86f474
 --- /dev/null
 +++ b/arch/wasm/lib/delay.c
 @@ -0,0 +1,21 @@
@@ -11587,7 +11481,6 @@ index 00000000..3b86f474
 +EXPORT_SYMBOL(__delay);
 diff --git a/arch/wasm/lib/multi3.c b/arch/wasm/lib/multi3.c
 new file mode 100644
-index 00000000..3af9df0a
 --- /dev/null
 +++ b/arch/wasm/lib/multi3.c
 @@ -0,0 +1,26 @@
@@ -11619,7 +11512,6 @@ index 00000000..3af9df0a
 +EXPORT_SYMBOL(__multi3);
 diff --git a/arch/wasm/mm/Makefile b/arch/wasm/mm/Makefile
 new file mode 100644
-index 00000000..7e8addac
 --- /dev/null
 +++ b/arch/wasm/mm/Makefile
 @@ -0,0 +1,6 @@
@@ -11631,7 +11523,6 @@ index 00000000..7e8addac
 +obj-y += tlb.o
 diff --git a/arch/wasm/mm/fault.c b/arch/wasm/mm/fault.c
 new file mode 100644
-index 00000000..04ea718b
 --- /dev/null
 +++ b/arch/wasm/mm/fault.c
 @@ -0,0 +1,360 @@
@@ -11997,7 +11888,6 @@ index 00000000..04ea718b
 +EXPORT_SYMBOL(__clear_user);
 diff --git a/arch/wasm/mm/init.c b/arch/wasm/mm/init.c
 new file mode 100644
-index 00000000..49ea3214
 --- /dev/null
 +++ b/arch/wasm/mm/init.c
 @@ -0,0 +1,79 @@
@@ -12082,7 +11972,6 @@ index 00000000..49ea3214
 +}
 diff --git a/arch/wasm/mm/sigpage.c b/arch/wasm/mm/sigpage.c
 new file mode 100644
-index 00000000..7b39292d
 --- /dev/null
 +++ b/arch/wasm/mm/sigpage.c
 @@ -0,0 +1,64 @@
@@ -12152,7 +12041,6 @@ index 00000000..7b39292d
 +}
 diff --git a/arch/wasm/mm/tlb.c b/arch/wasm/mm/tlb.c
 new file mode 100644
-index 00000000..cc1b8b87
 --- /dev/null
 +++ b/arch/wasm/mm/tlb.c
 @@ -0,0 +1,397 @@

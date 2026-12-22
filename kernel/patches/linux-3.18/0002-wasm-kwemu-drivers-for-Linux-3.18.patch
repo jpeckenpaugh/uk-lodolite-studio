@@ -1,7 +1,7 @@
-From ff5ed44a64d25249637680587ec88b0a81aa02b4 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: unkernel <unkernel@localhost>
 Date: Tue, 22 Dec 2026 10:27:12 +0000
-Subject: [PATCH 2/3] wasm: kwemu drivers for Linux 3.18
+Subject: [PATCH] wasm: kwemu drivers for Linux 3.18
 
 ---
  drivers/base/devtmpfs.c           |   31 +-
@@ -11,7 +11,7 @@ Subject: [PATCH 2/3] wasm: kwemu drivers for Linux 3.18
  drivers/bluetooth/Kconfig         |    6 +
  drivers/bluetooth/Makefile        |    1 +
  drivers/bluetooth/kwbt.c          |  498 ++++++++++++++
- drivers/char/random.c             |   31 +
+ drivers/char/random.c             |   42 ++
  drivers/gpu/drm/Kconfig           |   29 +-
  drivers/gpu/drm/drm_edid.c        |    4 +-
  drivers/input/Kconfig             |    7 +
@@ -49,11 +49,11 @@ Subject: [PATCH 2/3] wasm: kwemu drivers for Linux 3.18
  net/netfilter/nf_conntrack_core.c |    2 +-
  net/vmw_vsock/Kconfig             |    7 +
  net/vmw_vsock/Makefile            |    1 +
- net/vmw_vsock/kwvsock.c           |  790 ++++++++++++++++++++++
+ net/vmw_vsock/kwvsock.c           |  814 +++++++++++++++++++++++
  sound/drivers/Kconfig             |    7 +
  sound/drivers/Makefile            |    1 +
  sound/drivers/kwsnd.c             |  573 ++++++++++++++++
- 49 files changed, 7651 insertions(+), 25 deletions(-)
+ 49 files changed, 7686 insertions(+), 25 deletions(-)
  create mode 100644 drivers/block/kwblk.c
  create mode 100644 drivers/bluetooth/kwbt.c
  create mode 100644 drivers/input/kwinput.c
@@ -69,7 +69,6 @@ Subject: [PATCH 2/3] wasm: kwemu drivers for Linux 3.18
  create mode 100644 sound/drivers/kwsnd.c
 
 diff --git a/drivers/base/devtmpfs.c b/drivers/base/devtmpfs.c
-index 25798db1..c5463e8c 100644
 --- a/drivers/base/devtmpfs.c
 +++ b/drivers/base/devtmpfs.c
 @@ -24,6 +24,7 @@
@@ -127,7 +126,6 @@ index 25798db1..c5463e8c 100644
  	complete(&setup_done);
  	return *err;
 diff --git a/drivers/block/Kconfig b/drivers/block/Kconfig
-index 014a1cfc..696dd779 100644
 --- a/drivers/block/Kconfig
 +++ b/drivers/block/Kconfig
 @@ -558,3 +558,10 @@ config BLK_DEV_RSXX
@@ -142,7 +140,6 @@ index 014a1cfc..696dd779 100644
 +	  Block devices whose I/O is served by the JavaScript host of a
 +	  unkernel instance. The disks are named wda, wdb, ...
 diff --git a/drivers/block/Makefile b/drivers/block/Makefile
-index 02b688d1..d5c821ba 100644
 --- a/drivers/block/Makefile
 +++ b/drivers/block/Makefile
 @@ -47,3 +47,4 @@ obj-$(CONFIG_ZRAM) += zram/
@@ -152,7 +149,6 @@ index 02b688d1..d5c821ba 100644
 +obj-$(CONFIG_BLK_DEV_KWBLK)	+= kwblk.o
 diff --git a/drivers/block/kwblk.c b/drivers/block/kwblk.c
 new file mode 100644
-index 00000000..ff5cae8c
 --- /dev/null
 +++ b/drivers/block/kwblk.c
 @@ -0,0 +1,405 @@
@@ -562,7 +558,6 @@ index 00000000..ff5cae8c
 +}
 +device_initcall(kwblk_init);
 diff --git a/drivers/bluetooth/Kconfig b/drivers/bluetooth/Kconfig
-index 4547dc23..e0cf6c94 100644
 --- a/drivers/bluetooth/Kconfig
 +++ b/drivers/bluetooth/Kconfig
 @@ -244,3 +244,9 @@ config BT_WILINK
@@ -576,7 +571,6 @@ index 4547dc23..e0cf6c94 100644
 +	help
 +	  An HCI transport to the JavaScript host.
 diff --git a/drivers/bluetooth/Makefile b/drivers/bluetooth/Makefile
-index 9fe8a875..f576d38d 100644
 --- a/drivers/bluetooth/Makefile
 +++ b/drivers/bluetooth/Makefile
 @@ -32,3 +32,4 @@ hci_uart-$(CONFIG_BT_HCIUART_3WIRE)	+= hci_h5.o
@@ -586,7 +580,6 @@ index 9fe8a875..f576d38d 100644
 +obj-$(CONFIG_BT_KWBT) += kwbt.o
 diff --git a/drivers/bluetooth/kwbt.c b/drivers/bluetooth/kwbt.c
 new file mode 100644
-index 00000000..3aa4c7ee
 --- /dev/null
 +++ b/drivers/bluetooth/kwbt.c
 @@ -0,0 +1,498 @@
@@ -648,7 +641,6 @@ index 00000000..3aa4c7ee
 +#include <linux/skbuff.h>
 +#include <linux/spinlock.h>
 +#include <linux/workqueue.h>
-+#include <linux/uaccess.h>
 +#include <net/bluetooth/bluetooth.h>
 +#include <net/bluetooth/hci_core.h>
 +#include <asm/irq.h>
@@ -1090,7 +1082,6 @@ index 00000000..3aa4c7ee
 +/* After the Bluetooth core (subsys_initcall) and its sockets. */
 +device_initcall(kwbt_init);
 diff --git a/drivers/char/random.c b/drivers/char/random.c
-index 28970b8e..848d72c8 100644
 --- a/drivers/char/random.c
 +++ b/drivers/char/random.c
 @@ -260,6 +260,7 @@
@@ -1105,18 +1096,6 @@ index 28970b8e..848d72c8 100644
  }
  EXPORT_SYMBOL(add_device_randomness);
  
-+/* arch/wasm: credit the boot seed to every pool so getrandom() does not block. */
-+void kw_add_boot_entropy(const char *buffer, size_t count, int entropy)
-+{
-+	mix_pool_bytes(&input_pool, buffer, count);
-+	credit_entropy_bits(&input_pool, entropy);
-+	mix_pool_bytes(&nonblocking_pool, buffer, count);
-+	credit_entropy_bits(&nonblocking_pool, entropy);
-+	mix_pool_bytes(&blocking_pool, buffer, count);
-+	credit_entropy_bits(&blocking_pool, entropy);
-+}
-+EXPORT_SYMBOL_GPL(kw_add_boot_entropy);
-+
 +/* arch/wasm (CONFIG_KW_PARK) calls it when it resumes from a snapshot. */
 +#if IS_ENABLED(CONFIG_VMGENID) || IS_ENABLED(CONFIG_KW_PARK)
 +static BLOCKING_NOTIFIER_HEAD(vmfork_chain);
@@ -1150,8 +1129,22 @@ index 28970b8e..848d72c8 100644
  static struct timer_rand_state input_timer_state = INIT_TIMER_RAND_STATE;
  
  /*
+@@ -1814,3 +1845,14 @@ void add_hwgenerator_randomness(const char *buffer, size_t count,
+ 	credit_entropy_bits(poolp, entropy);
+ }
+ EXPORT_SYMBOL_GPL(add_hwgenerator_randomness);
++
++void kw_add_boot_entropy(const char *buffer, size_t count, int entropy)
++{
++	mix_pool_bytes(&input_pool, buffer, count);
++	credit_entropy_bits(&input_pool, entropy);
++	mix_pool_bytes(&nonblocking_pool, buffer, count);
++	credit_entropy_bits(&nonblocking_pool, entropy);
++	mix_pool_bytes(&blocking_pool, buffer, count);
++	credit_entropy_bits(&blocking_pool, entropy);
++}
++EXPORT_SYMBOL_GPL(kw_add_boot_entropy);
 diff --git a/drivers/gpu/drm/Kconfig b/drivers/gpu/drm/Kconfig
-index e3b4b0f0..84b0a592 100644
 --- a/drivers/gpu/drm/Kconfig
 +++ b/drivers/gpu/drm/Kconfig
 @@ -7,10 +7,10 @@
@@ -1199,7 +1192,6 @@ index e3b4b0f0..84b0a592 100644
  	tristate
  	depends on DRM
 diff --git a/drivers/gpu/drm/drm_edid.c b/drivers/gpu/drm/drm_edid.c
-index 3bf99913..8df64d02 100644
 --- a/drivers/gpu/drm/drm_edid.c
 +++ b/drivers/gpu/drm/drm_edid.c
 @@ -3765,7 +3765,7 @@ drm_hdmi_avi_infoframe_from_display_mode(struct hdmi_avi_infoframe *frame,
@@ -1221,7 +1213,6 @@ index 3bf99913..8df64d02 100644
  
  	vic = drm_match_hdmi_mode(mode);
 diff --git a/drivers/input/Kconfig b/drivers/input/Kconfig
-index a11ff74a..63f38da3 100644
 --- a/drivers/input/Kconfig
 +++ b/drivers/input/Kconfig
 @@ -200,3 +200,10 @@ endmenu
@@ -1236,7 +1227,6 @@ index a11ff74a..63f38da3 100644
 +	  A keyboard, a relative mouse and an absolute pointer whose events
 +	  come from the JavaScript host.
 diff --git a/drivers/input/Makefile b/drivers/input/Makefile
-index 5ca3f631..9221b31d 100644
 --- a/drivers/input/Makefile
 +++ b/drivers/input/Makefile
 @@ -25,3 +25,4 @@ obj-$(CONFIG_INPUT_TOUCHSCREEN)	+= touchscreen/
@@ -1245,7 +1235,6 @@ index 5ca3f631..9221b31d 100644
  obj-$(CONFIG_INPUT_APMPOWER)	+= apm-power.o
 +obj-$(CONFIG_INPUT_KWINPUT) += kwinput.o
 diff --git a/drivers/input/input.c b/drivers/input/input.c
-index 34aae7e5..71c5c5d9 100644
 --- a/drivers/input/input.c
 +++ b/drivers/input/input.c
 @@ -143,7 +143,8 @@ static void input_pass_values(struct input_dev *dev,
@@ -1260,7 +1249,6 @@ index 34aae7e5..71c5c5d9 100644
  
 diff --git a/drivers/input/kwinput.c b/drivers/input/kwinput.c
 new file mode 100644
-index 00000000..39d2d9ca
 --- /dev/null
 +++ b/drivers/input/kwinput.c
 @@ -0,0 +1,233 @@
@@ -1498,7 +1486,6 @@ index 00000000..39d2d9ca
 +}
 +device_initcall(kwinput_init);
 diff --git a/drivers/media/Kconfig b/drivers/media/Kconfig
-index 3c89fcbc..ee9f6742 100644
 --- a/drivers/media/Kconfig
 +++ b/drivers/media/Kconfig
 @@ -210,3 +210,11 @@ source "drivers/media/tuners/Kconfig"
@@ -1514,7 +1501,6 @@ index 3c89fcbc..ee9f6742 100644
 +	help
 +	  A V4L2 capture device whose frames come from the JavaScript host.
 diff --git a/drivers/media/platform/Makefile b/drivers/media/platform/Makefile
-index 579046bc..6037b9d0 100644
 --- a/drivers/media/platform/Makefile
 +++ b/drivers/media/platform/Makefile
 @@ -50,3 +50,4 @@ obj-$(CONFIG_VIDEO_RENESAS_VSP1)	+= vsp1/
@@ -1524,7 +1510,6 @@ index 579046bc..6037b9d0 100644
 +obj-$(CONFIG_VIDEO_KWCAM) += kwcam.o
 diff --git a/drivers/media/platform/kwcam.c b/drivers/media/platform/kwcam.c
 new file mode 100644
-index 00000000..95519c6e
 --- /dev/null
 +++ b/drivers/media/platform/kwcam.c
 @@ -0,0 +1,1023 @@
@@ -2552,7 +2537,6 @@ index 00000000..95519c6e
 +device_initcall(kwcam_init);
 +MODULE_IMPORT_NS("DMA_BUF");
 diff --git a/drivers/misc/Kconfig b/drivers/misc/Kconfig
-index 878d5430..56482aa3 100644
 --- a/drivers/misc/Kconfig
 +++ b/drivers/misc/Kconfig
 @@ -529,3 +529,9 @@ source "drivers/misc/genwqe/Kconfig"
@@ -2566,7 +2550,6 @@ index 878d5430..56482aa3 100644
 +	help
 +	  Lets the JavaScript host read and write the pages of shmem files.
 diff --git a/drivers/misc/Makefile b/drivers/misc/Makefile
-index 7d5c4cd1..53c2fc6f 100644
 --- a/drivers/misc/Makefile
 +++ b/drivers/misc/Makefile
 @@ -56,3 +56,4 @@ obj-$(CONFIG_GENWQE)		+= genwqe/
@@ -2576,7 +2559,6 @@ index 7d5c4cd1..53c2fc6f 100644
 +obj-$(CONFIG_KWSHM) += kwshm.o
 diff --git a/drivers/misc/kwshm.c b/drivers/misc/kwshm.c
 new file mode 100644
-index 00000000..4c2f6417
 --- /dev/null
 +++ b/drivers/misc/kwshm.c
 @@ -0,0 +1,731 @@
@@ -3312,7 +3294,6 @@ index 00000000..4c2f6417
 +}
 +device_initcall(kwshm_init);
 diff --git a/drivers/net/Kconfig b/drivers/net/Kconfig
-index f9009be3..fed4dc58 100644
 --- a/drivers/net/Kconfig
 +++ b/drivers/net/Kconfig
 @@ -71,6 +71,20 @@ config DUMMY
@@ -3349,7 +3330,6 @@ index f9009be3..fed4dc58 100644
 +	  Ethernet device whose frames are exchanged with the JavaScript
 +	  host of a unkernel instance.
 diff --git a/drivers/net/Makefile b/drivers/net/Makefile
-index 61aefdd1..6109499f 100644
 --- a/drivers/net/Makefile
 +++ b/drivers/net/Makefile
 @@ -65,3 +65,4 @@ obj-$(CONFIG_USB_NET_DRIVERS) += usb/
@@ -3358,7 +3338,6 @@ index 61aefdd1..6109499f 100644
  obj-$(CONFIG_NTB_NETDEV) += ntb_netdev.o
 +obj-$(CONFIG_KWNET) += kwnet.o
 diff --git a/drivers/net/dummy.c b/drivers/net/dummy.c
-index ff435fbd..149b8dd6 100644
 --- a/drivers/net/dummy.c
 +++ b/drivers/net/dummy.c
 @@ -38,7 +38,7 @@
@@ -3372,7 +3351,6 @@ index ff435fbd..149b8dd6 100644
  static void set_multicast_list(struct net_device *dev)
 diff --git a/drivers/net/kwnet.c b/drivers/net/kwnet.c
 new file mode 100644
-index 00000000..696663c3
 --- /dev/null
 +++ b/drivers/net/kwnet.c
 @@ -0,0 +1,249 @@
@@ -3626,7 +3604,6 @@ index 00000000..696663c3
 +}
 +device_initcall(kwnet_init);
 diff --git a/drivers/tty/hvc/Kconfig b/drivers/tty/hvc/Kconfig
-index 8902f9b4..f8fd2eca 100644
 --- a/drivers/tty/hvc/Kconfig
 +++ b/drivers/tty/hvc/Kconfig
 @@ -104,6 +104,24 @@ config HVC_BFIN_JTAG
@@ -3655,7 +3632,6 @@ index 8902f9b4..f8fd2eca 100644
  	tristate "IBM Hypervisor Virtual Console Server support"
  	depends on PPC_PSERIES && HVC_CONSOLE
 diff --git a/drivers/tty/hvc/Makefile b/drivers/tty/hvc/Makefile
-index 4ca3723b..0872b4a2 100644
 --- a/drivers/tty/hvc/Makefile
 +++ b/drivers/tty/hvc/Makefile
 @@ -11,4 +11,5 @@ obj-$(CONFIG_HVC_XEN)		+= hvc_xen.o
@@ -3665,7 +3641,6 @@ index 4ca3723b..0872b4a2 100644
 +obj-$(CONFIG_HVC_WASM)		+= hvc_wasm.o
  obj-$(CONFIG_HVCS)		+= hvcs.o
 diff --git a/drivers/tty/hvc/hvc_console.c b/drivers/tty/hvc/hvc_console.c
-index 4fcec1d7..8640ba49 100644
 --- a/drivers/tty/hvc/hvc_console.c
 +++ b/drivers/tty/hvc/hvc_console.c
 @@ -28,6 +28,7 @@
@@ -3686,7 +3661,6 @@ index 4fcec1d7..8640ba49 100644
  		try_to_freeze();
 diff --git a/drivers/tty/hvc/hvc_wasm.c b/drivers/tty/hvc/hvc_wasm.c
 new file mode 100644
-index 00000000..04760192
 --- /dev/null
 +++ b/drivers/tty/hvc/hvc_wasm.c
 @@ -0,0 +1,183 @@
@@ -3874,7 +3848,6 @@ index 00000000..04760192
 +}
 +console_initcall(hvc_wasm_console_init);
 diff --git a/drivers/tty/serial/Kconfig b/drivers/tty/serial/Kconfig
-index 649b7840..51e5dd5b 100644
 --- a/drivers/tty/serial/Kconfig
 +++ b/drivers/tty/serial/Kconfig
 @@ -1579,3 +1579,10 @@ config SERIAL_MCTRL_GPIO
@@ -3889,7 +3862,6 @@ index 649b7840..51e5dd5b 100644
 +	help
 +	  Serial ports of the JavaScript host as /dev/ttyACM0..3.
 diff --git a/drivers/tty/serial/Makefile b/drivers/tty/serial/Makefile
-index 9a548acf..cc3d794b 100644
 --- a/drivers/tty/serial/Makefile
 +++ b/drivers/tty/serial/Makefile
 @@ -96,3 +96,4 @@ obj-$(CONFIG_SERIAL_MEN_Z135)	+= men_z135_uart.o
@@ -3899,7 +3871,6 @@ index 9a548acf..cc3d794b 100644
 +obj-$(CONFIG_SERIAL_KWSERIAL) += kwserial.o
 diff --git a/drivers/tty/serial/kwserial.c b/drivers/tty/serial/kwserial.c
 new file mode 100644
-index 00000000..9c9684ca
 --- /dev/null
 +++ b/drivers/tty/serial/kwserial.c
 @@ -0,0 +1,822 @@
@@ -4726,7 +4697,6 @@ index 00000000..9c9684ca
 +}
 +device_initcall(kwserial_init);
 diff --git a/drivers/tty/sysrq.c b/drivers/tty/sysrq.c
-index f97e7dac..ee26e2f5 100644
 --- a/drivers/tty/sysrq.c
 +++ b/drivers/tty/sysrq.c
 @@ -897,10 +897,13 @@ static int sysrq_connect(struct input_handler *handler,
@@ -4776,7 +4746,6 @@ index f97e7dac..ee26e2f5 100644
  	.id_table	= sysrq_ids,
  };
 diff --git a/drivers/usb/host/Kconfig b/drivers/usb/host/Kconfig
-index a3ca1375..bda0eac7 100644
 --- a/drivers/usb/host/Kconfig
 +++ b/drivers/usb/host/Kconfig
 @@ -800,3 +800,9 @@ config USB_HCD_TEST_MODE
@@ -4790,7 +4759,6 @@ index a3ca1375..bda0eac7 100644
 +	help
 +	  A host controller for the USB devices of the JavaScript host.
 diff --git a/drivers/usb/host/Makefile b/drivers/usb/host/Makefile
-index 348c2432..8424c05a 100644
 --- a/drivers/usb/host/Makefile
 +++ b/drivers/usb/host/Makefile
 @@ -79,3 +79,4 @@ obj-$(CONFIG_USB_HCD_SSB)	+= ssb-hcd.o
@@ -4800,7 +4768,6 @@ index 348c2432..8424c05a 100644
 +obj-$(CONFIG_USB_KWUSB_HCD) += kwusb.o
 diff --git a/drivers/usb/host/kwusb.c b/drivers/usb/host/kwusb.c
 new file mode 100644
-index 00000000..76563cb1
 --- /dev/null
 +++ b/drivers/usb/host/kwusb.c
 @@ -0,0 +1,1008 @@
@@ -5813,7 +5780,6 @@ index 00000000..76563cb1
 +}
 +device_initcall(kwusb_init);
 diff --git a/drivers/video/fbdev/Kconfig b/drivers/video/fbdev/Kconfig
-index cdd965fa..4bb06102 100644
 --- a/drivers/video/fbdev/Kconfig
 +++ b/drivers/video/fbdev/Kconfig
 @@ -2500,3 +2500,10 @@ config FB_SSD1307
@@ -5828,7 +5794,6 @@ index cdd965fa..4bb06102 100644
 +	help
 +	  Framebuffer (/dev/fb0) whose pixels the JavaScript host reads.
 diff --git a/drivers/video/fbdev/Makefile b/drivers/video/fbdev/Makefile
-index 1979afff..216236a8 100644
 --- a/drivers/video/fbdev/Makefile
 +++ b/drivers/video/fbdev/Makefile
 @@ -152,3 +152,4 @@ obj-$(CONFIG_FB_SIMPLE)           += simplefb.o
@@ -5838,7 +5803,6 @@ index 1979afff..216236a8 100644
 +obj-$(CONFIG_FB_KWFB) += kwfb.o
 diff --git a/drivers/video/fbdev/kwfb.c b/drivers/video/fbdev/kwfb.c
 new file mode 100644
-index 00000000..1ed70d4e
 --- /dev/null
 +++ b/drivers/video/fbdev/kwfb.c
 @@ -0,0 +1,413 @@
@@ -6256,7 +6220,6 @@ index 00000000..1ed70d4e
 +}
 +device_initcall(kwfb_init);
 diff --git a/drivers/virtio/Kconfig b/drivers/virtio/Kconfig
-index 00b22863..75587c7e 100644
 --- a/drivers/virtio/Kconfig
 +++ b/drivers/virtio/Kconfig
 @@ -54,3 +54,10 @@ config VIRTIO_MMIO_CMDLINE_DEVICES
@@ -6271,7 +6234,6 @@ index 00b22863..75587c7e 100644
 +	help
 +	  A virtio transport to the JavaScript host.
 diff --git a/drivers/virtio/Makefile b/drivers/virtio/Makefile
-index 90766356..d5684a71 100644
 --- a/drivers/virtio/Makefile
 +++ b/drivers/virtio/Makefile
 @@ -2,3 +2,4 @@ obj-$(CONFIG_VIRTIO) += virtio.o virtio_ring.o
@@ -6281,7 +6243,6 @@ index 90766356..d5684a71 100644
 +obj-$(CONFIG_KWVIRTIO) += kwvirtio.o
 diff --git a/drivers/virtio/kwvirtio.c b/drivers/virtio/kwvirtio.c
 new file mode 100644
-index 00000000..4190c99d
 --- /dev/null
 +++ b/drivers/virtio/kwvirtio.c
 @@ -0,0 +1,479 @@
@@ -6765,7 +6726,6 @@ index 00000000..4190c99d
 +}
 +device_initcall(kwvirtio_init);
 diff --git a/net/netfilter/Kconfig b/net/netfilter/Kconfig
-index ae5096ab..88de6b08 100644
 --- a/net/netfilter/Kconfig
 +++ b/net/netfilter/Kconfig
 @@ -51,6 +51,22 @@ config NF_LOG_COMMON
@@ -6792,7 +6752,6 @@ index ae5096ab..88de6b08 100644
  	bool  'Connection mark tracking support'
  	depends on NETFILTER_ADVANCED
 diff --git a/net/netfilter/nf_conntrack_core.c b/net/netfilter/nf_conntrack_core.c
-index 13fbd2ab..d1215de6 100644
 --- a/net/netfilter/nf_conntrack_core.c
 +++ b/net/netfilter/nf_conntrack_core.c
 @@ -114,7 +114,7 @@ static void nf_conntrack_all_unlock(void)
@@ -6805,7 +6764,6 @@ index 13fbd2ab..d1215de6 100644
  
  unsigned int nf_conntrack_max __read_mostly;
 diff --git a/net/vmw_vsock/Kconfig b/net/vmw_vsock/Kconfig
-index 14810abe..9a6b9dba 100644
 --- a/net/vmw_vsock/Kconfig
 +++ b/net/vmw_vsock/Kconfig
 @@ -26,3 +26,10 @@ config VMWARE_VMCI_VSOCKETS
@@ -6820,7 +6778,6 @@ index 14810abe..9a6b9dba 100644
 +	  This module implements a transport for Virtual Sockets to the
 +	  JavaScript host of a unkernel instance.
 diff --git a/net/vmw_vsock/Makefile b/net/vmw_vsock/Makefile
-index 2ce52d70..2bc458c1 100644
 --- a/net/vmw_vsock/Makefile
 +++ b/net/vmw_vsock/Makefile
 @@ -5,3 +5,4 @@ vsock-y += af_vsock.o vsock_addr.o
@@ -6830,10 +6787,9 @@ index 2ce52d70..2bc458c1 100644
 +obj-$(CONFIG_KWVSOCK) += kwvsock.o
 diff --git a/net/vmw_vsock/kwvsock.c b/net/vmw_vsock/kwvsock.c
 new file mode 100644
-index 00000000..204f58ff
 --- /dev/null
 +++ b/net/vmw_vsock/kwvsock.c
-@@ -0,0 +1,790 @@
+@@ -0,0 +1,814 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * kwvsock: an AF_VSOCK transport to the JavaScript host (unkernel).
@@ -6861,6 +6817,7 @@ index 00000000..204f58ff
 +#include <linux/slab.h>
 +#include <linux/socket.h>
 +#include <linux/workqueue.h>
++#include <linux/uaccess.h>
 +#include <net/sock.h>
 +#include <net/af_vsock.h>
 +#include <asm/irq.h>
@@ -7648,7 +7605,6 @@ index 00000000..204f58ff
 +}
 +device_initcall(kwvsock_init);
 diff --git a/sound/drivers/Kconfig b/sound/drivers/Kconfig
-index 8545da99..16109c88 100644
 --- a/sound/drivers/Kconfig
 +++ b/sound/drivers/Kconfig
 @@ -221,3 +221,10 @@ config SND_AC97_POWER_SAVE_DEFAULT
@@ -7663,7 +7619,6 @@ index 8545da99..16109c88 100644
 +	help
 +	  A PCM whose samples go to the JavaScript host.
 diff --git a/sound/drivers/Makefile b/sound/drivers/Makefile
-index 1a8440c8..e76373f6 100644
 --- a/sound/drivers/Makefile
 +++ b/sound/drivers/Makefile
 @@ -23,3 +23,4 @@ obj-$(CONFIG_SND_PORTMAN2X4) += snd-portman2x4.o
@@ -7673,7 +7628,6 @@ index 1a8440c8..e76373f6 100644
 +obj-$(CONFIG_SND_KWSND) += kwsnd.o
 diff --git a/sound/drivers/kwsnd.c b/sound/drivers/kwsnd.c
 new file mode 100644
-index 00000000..f8cd2707
 --- /dev/null
 +++ b/sound/drivers/kwsnd.c
 @@ -0,0 +1,573 @@
