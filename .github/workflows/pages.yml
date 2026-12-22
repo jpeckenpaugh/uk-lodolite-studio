@@ -52,6 +52,8 @@ jobs:
           # Cloudflare gzips application/octet-stream and a gzipped 206 Range
           # response fails in the browser; .zip is served uncompressed.
           KW_DISTRO_SUFFIX: ".zip"
+          # Guest network through the Cloudflare Wisp Worker (cloudflare/wisp).
+          KW_WISP: "wss://wisp.lodolite.studio/"
         run: |
           pnpm build:web
           echo uk.lodolite.studio > web/.output/public/CNAME

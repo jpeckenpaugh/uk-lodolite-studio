@@ -1,0 +1,9 @@
+name = "lodolite-uk-headers"
+main = "src/index.ts"
+compatibility_date = "2026-12-21"
+
+# Runs in front of the GitHub Pages origin for uk.lodolite.studio and adds
+# the cross-origin isolation headers the page needs for Worker mode / SMP.
+routes = [
+  { pattern = "uk.lodolite.studio/*", zone_name = "lodolite.studio" }
+]

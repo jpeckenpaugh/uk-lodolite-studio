@@ -1,0 +1,13 @@
+name = "lodolite-wisp"
+main = "src/index.ts"
+compatibility_date = "2026-12-21"
+
+# wisp.lodolite.studio: the Wisp v1 endpoint the page uses by default
+# (build with KW_WISP=wss://wisp.lodolite.studio/ or pass ?wisp=).
+routes = [
+  { pattern = "wisp.lodolite.studio", custom_domain = true, zone_name = "lodolite.studio" }
+]
+
+[vars]
+# Browser WebSocket handshakes send Origin; empty/absent (Node/CLI) is allowed.
+ALLOWED_ORIGINS = "https://uk.lodolite.studio,http://localhost:8090,http://127.0.0.1:8090,http://localhost:8080"
