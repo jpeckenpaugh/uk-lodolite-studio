@@ -16,7 +16,7 @@ it, and the vmfork notifier chain, with CONFIG_KW_PARK as well.
 diff --git a/drivers/char/random.c b/drivers/char/random.c
 --- a/drivers/char/random.c
 +++ b/drivers/char/random.c
-@@ -967,7 +967,8 @@ void __init add_bootloader_randomness(const void *buf, size_t len)
+@@ -972,7 +972,8 @@ void __init add_bootloader_randomness(const void *buf, size_t len)
  		credit_init_bits(len * 8);
  }
  
