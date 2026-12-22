@@ -17,14 +17,14 @@ Signed-off-by: Pooya Parsa <pooya@pi0.io>
 ---
  mm/Kconfig        |   7 +
  mm/Makefile       |  10 +-
- mm/vmalloc-flat.c | 318 ++++++++++++++++++++++++++++++++++++++++++++++
- 3 files changed, 334 insertions(+), 1 deletion(-)
+ mm/vmalloc-flat.c | 323 ++++++++++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 339 insertions(+), 1 deletion(-)
  create mode 100644 mm/vmalloc-flat.c
 
 diff --git a/mm/Kconfig b/mm/Kconfig
 --- a/mm/Kconfig
 +++ b/mm/Kconfig
-@@ -1033,6 +1033,13 @@ config ARCH_SUPPORTS_PUD_PFNMAP
+@@ -938,6 +938,13 @@ config ARCH_SUPPORTS_PUD_PFNMAP
  config ARCH_MODULE_NEEDS_WEAK_PER_CPU
         bool
  
@@ -62,7 +62,7 @@ diff --git a/mm/vmalloc-flat.c b/mm/vmalloc-flat.c
 new file mode 100644
 --- /dev/null
 +++ b/mm/vmalloc-flat.c
-@@ -0,0 +1,318 @@
+@@ -0,0 +1,323 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * vmalloc for MMU kernels that cannot remap kernel memory (wasm: the kernel
@@ -87,7 +87,12 @@ new file mode 100644
 +#include <linux/uio.h>
 +#include <linux/seq_file.h>
 +#include "internal.h"
-+#include "vmalloc.h"
++
++/* mm/vmalloc.c defines this; with flat vmalloc there are no vmalloc pages. */
++unsigned long vmalloc_nr_pages(void)
++{
++	return 0;
++}
 +
 +void vfree(const void *addr)
 +{
