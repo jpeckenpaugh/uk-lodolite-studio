@@ -126,7 +126,7 @@ diff --git a/drivers/media/Kconfig b/drivers/media/Kconfig
 diff --git a/drivers/media/platform/Makefile b/drivers/media/platform/Makefile
 --- a/drivers/media/platform/Makefile
 +++ b/drivers/media/platform/Makefile
-@@ -40,5 +40,6 @@ obj-y += xilinx/
+@@ -37,5 +37,6 @@ obj-y += xilinx/
  # Please place here only ancillary drivers that aren't SoC-specific
  # Please keep it alphabetically sorted by Kconfig name
  # (e. g. LC_ALL=C sort Makefile)
@@ -1062,7 +1062,7 @@ new file mode 100644
 +		pr_info("kwcam: no host camera\n");
 +		return 0;
 +	}
-+	cam = kzalloc_obj(*cam);
++	cam = kzalloc(sizeof(*cam), GFP_KERNEL);
 +	if (!cam)
 +		return -ENOMEM;
 +	for (i = 0; i < ARRAY_SIZE(kwcam_all_formats); i++)
