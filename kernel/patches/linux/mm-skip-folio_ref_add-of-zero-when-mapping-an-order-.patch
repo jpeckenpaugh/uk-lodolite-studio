@@ -14,13 +14,13 @@ anonymous fault.
 diff --git a/mm/memory.c b/mm/memory.c
 --- a/mm/memory.c
 +++ b/mm/memory.c
-@@ -5458,7 +5458,8 @@ void map_anon_folio_pte_nopf(struct folio *folio, pte_t *pte,
- 	if (uffd_wp)
- 		entry = pte_mkuffd(entry);
+@@ -5298,7 +5298,8 @@ static vm_fault_t do_anonymous_page(struct vm_fault *vmf)
+ 		return handle_userfault(vmf, VM_UFFD_MISSING);
+ 	}
  
 -	folio_ref_add(folio, nr_pages - 1);
 +	if (nr_pages > 1)
 +		folio_ref_add(folio, nr_pages - 1);
+ 	add_mm_counter(vma->vm_mm, MM_ANONPAGES, nr_pages);
+ 	count_mthp_stat(folio_order(folio), MTHP_STAT_ANON_FAULT_ALLOC);
  	folio_add_new_anon_rmap(folio, vma, addr, RMAP_EXCLUSIVE);
- 	folio_add_lru_vma(folio, vma);
- 	set_ptes(vma->vm_mm, addr, pte, entry, nr_pages);
