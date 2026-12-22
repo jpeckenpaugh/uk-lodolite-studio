@@ -35,7 +35,7 @@ is tried again when the CPU next comes up.
 diff --git a/kernel/sched/core.c b/kernel/sched/core.c
 --- a/kernel/sched/core.c
 +++ b/kernel/sched/core.c
-@@ -8665,7 +8665,15 @@ int sched_cpu_activate(unsigned int cpu)
+@@ -8667,7 +8667,15 @@ int sched_cpu_activate(unsigned int cpu)
  	 * When going up, increment the number of cores with SMT present.
  	 */
  	sched_smt_present_inc(cpu);
