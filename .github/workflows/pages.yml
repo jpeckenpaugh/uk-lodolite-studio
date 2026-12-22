@@ -78,8 +78,18 @@ jobs:
           # Alpine-only until then).
           [ ! -f vendor/build/distro/debian.erofs ] || cp vendor/build/distro/debian.erofs vendor/kernels/linux-6.18/distro/debian.erofs
           [ ! -f vendor/build/distro/libreelec.erofs ] || cp vendor/build/distro/libreelec.erofs vendor/kernels/linux-6.18/distro/libreelec.erofs
+          # Tiny Core 17.0 (piCore64 userland): optional, offered on 6.18 only.
+          # Stage it when the fork release provides it (the page build must
+          # still succeed without it).
+          TINYCORE_BASE=https://github.com/jpeckenpaugh/uk-lodolite-studio/releases/download/tinycore-v0.1
+          if curl -fsSL "$TINYCORE_BASE/tinycore.erofs" -o vendor/kernels/linux-6.18/distro/tinycore.erofs; then
+            echo "including tinycore.erofs (Tiny Core 17.0) on Linux 6.18"
+          else
+            rm -f vendor/kernels/linux-6.18/distro/tinycore.erofs
+            echo "::warning::release tinycore-v0.1 asset unavailable; the Linux 6.18 menu omits Tiny Core 17.0"
+          fi
           cat > vendor/kernels/linux-6.18/meta.json <<'EOF'
-          {"id":"linux-6.18","label":"Linux 6.18.70","status":"experimental","note":"Linux 6.18 LTS backport (local). Debian 13, Alpine 3.24, LibreELEC 12 (Kodi) or the base shell.","defaultDistro":"alpine"}
+          {"id":"linux-6.18","label":"Linux 6.18.70","status":"experimental","note":"Linux 6.18 LTS backport (local). Alpine 3.24, Debian 13, Tiny Core 17.0, LibreELEC 12 (Kodi) or the base shell.","defaultDistro":"alpine"}
           EOF
           # Linux 5.15.227 is experimental and its fork release may not be
           # published yet: stage the entry only when all three assets

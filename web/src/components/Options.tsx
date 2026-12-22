@@ -273,7 +273,7 @@ export function DistroOptions() {
 	const mib1 = (n: number) => `${(n / 1048576).toFixed(n < 10485760 ? 1 : 0)} MiB`;
 	const distros = [...DISTROS_OFFERED.map((d) => ({
 		value: d.name,
-		label: d.name === "libreelec" ? "LibreELEC 12 (Kodi)" : capitalize(d.name),
+		label: d.name === "libreelec" ? "LibreELEC 12 (Kodi)" : d.name === "tinycore" ? "Tiny Core 17.0" : capitalize(d.name),
 		title: `${d.url}, ${mib1(d.size)}, streamed`,
 	})),
 		{ value: "none", label: "None (base shell)", title: "no distro image: the base initramfs's busybox shell" }];
