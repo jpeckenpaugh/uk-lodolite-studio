@@ -59,7 +59,8 @@ jobs:
           curl -fsSL "$BASE/kwvk-naga.wasm"   -o vendor/build/vk/kwvk-naga.wasm
           # Multi-kernel chooser catalog: Linux 7.3.8 (upstream) + Linux 6.18.70
           # (backport, from the fork's linux6-v0.1 release assets) + Linux
-          # 5.15.227 (experimental, from the fork's linux5-v0.1 release assets).
+          # 5.15.227 (experimental, from the fork's linux5-v0.1 release assets)
+          # + Linux 3.18.140 (experimental, from linux3-v0.1).
           mkdir -p vendor/kernels/linux-7.3/bundle vendor/kernels/linux-7.3/distro \
                    vendor/kernels/linux-6.18/bundle vendor/kernels/linux-6.18/distro
           cp /tmp/package/dist/unkernel.wasm vendor/kernels/linux-7.3/bundle/unkernel.wasm
@@ -98,6 +99,23 @@ jobs:
             echo "::warning::release linux5-v0.1 assets unavailable; the start menu omits Linux 5.15 until they are published"
           fi
           rm -rf "$TMP5"
+          # Linux 3.18.140 (experimental, Alpine only, ext4 image): stage only
+          # when the fork release provides all three assets.
+          BASE3=https://github.com/jpeckenpaugh/uk-lodolite-studio/releases/download/linux3-v0.1
+          TMP3=$(mktemp -d)
+          if curl -fsSL "$BASE3/unkernel-3.18.140.wasm" -o "$TMP3/unkernel.wasm" \
+             && curl -fsSL "$BASE3/alpine-3.18.140.ext4" -o "$TMP3/alpine.ext4" \
+             && curl -fsSL "$BASE3/distros-3.18.140.json" -o "$TMP3/distros.json"; then
+            mkdir -p vendor/kernels/linux-3.18/bundle vendor/kernels/linux-3.18/distro
+            cp "$TMP3/unkernel.wasm" vendor/kernels/linux-3.18/bundle/unkernel.wasm
+            cp "$TMP3/alpine.ext4" vendor/kernels/linux-3.18/distro/alpine.ext4
+            cp "$TMP3/distros.json" vendor/kernels/linux-3.18/distro/distros.json
+            printf '%s\n' '{"id":"linux-3.18","label":"Linux 3.18.140","status":"experimental","note":"Linux 3.18 LTS backport (experimental, UP + SMP). Alpine 3.24 or the base shell.","defaultDistro":"alpine"}' > vendor/kernels/linux-3.18/meta.json
+          else
+            rm -rf vendor/kernels/linux-3.18
+            echo "::warning::release linux3-v0.1 assets unavailable; the start menu omits Linux 3.18 until they are published"
+          fi
+          rm -rf "$TMP3"
 
       - name: Build static site
         env:
