@@ -5,6 +5,7 @@ Subject: [PATCH] wasm: core kernel, mm, fs and build fixes for Linux 3.18
 
 ---
  Kbuild                                |   4 +-
+ block/blk-mq.c                        |  10 +
  fs/drop_caches.c                      |  30 +-
  fs/ext4/super.c                       |   4 +
  fs/jbd2/journal.c                     |  25 +-
@@ -69,7 +70,7 @@ Subject: [PATCH] wasm: core kernel, mm, fs and build fixes for Linux 3.18
  scripts/mod/Makefile                  |   4 +-
  scripts/mod/mk_elfconfig.c            |   9 +-
  usr/initramfs_data.S                  |  13 +
- 65 files changed, 1432 insertions(+), 110 deletions(-)
+ 66 files changed, 1442 insertions(+), 110 deletions(-)
  create mode 100644 include/asm-generic/panic.h
  create mode 100644 include/asm-generic/seccomp.h
  create mode 100644 include/asm-generic/thread_info_tif.h
@@ -108,6 +109,26 @@ diff --git a/Kbuild b/Kbuild
  	s:^->\([^ ]*\) [\$$#]*\([^ ]*\) \(.*\):#define \1 \2 /* \3 */:; \
  	s:->::; p;}"
  endef
+diff --git a/block/blk-mq.c b/block/blk-mq.c
+--- a/block/blk-mq.c
++++ b/block/blk-mq.c
+@@ -1941,6 +1941,16 @@ static int blk_mq_queue_reinit_notify(struct notifier_block *nb,
+ 	    action != CPU_ONLINE && action != CPU_ONLINE_FROZEN)
+ 		return NOTIFY_OK;
+ 
++#ifdef CONFIG_ARCH_TASKS_STAY_ON_CPU
++	/*
++	 * 3.18 wasm SMP: the queue-freeze wait here never completes (its
++	 * percpu_ref RCU callback does not run during CPU hotplug).  The
++	 * queue was initialized for every possible CPU and maps offline CPUs
++	 * to hw queue 0, and kwblk defers other CPUs' requests to CPU 0.
++	 */
++	return NOTIFY_OK;
++#endif
++
+ 	mutex_lock(&all_q_mutex);
+ 
+ 	/*
 diff --git a/fs/drop_caches.c b/fs/drop_caches.c
 --- a/fs/drop_caches.c
 +++ b/fs/drop_caches.c
