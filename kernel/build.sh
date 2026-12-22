@@ -111,11 +111,11 @@ jobs="${JOBS:-$(nproc)}"
 what="${1:-all}"
 use_real_host_tools
 
-# Kernel base: Linux v7.3.8 from kernel.org, fetched by exact commit (shallow).
-# arch/wasm is based on Joel Severin's linux-wasm (joelseverin/linux, branch
-# wasm-7.0); see .agents/kernel.md.
+# Kernel base: Linux v6.18.70 (longterm) from kernel.org, fetched by exact
+# commit (shallow). The l6 backport series targets 6.18.70; the 7.3.8 base was
+# 5c986616994475d0e5f56f22dfddd2fadcd2c07b.
 LINUX_REPO="${LINUX_REPO:-https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git}"
-LINUX_BASE=5c986616994475d0e5f56f22dfddd2fadcd2c07b
+LINUX_BASE=c56bb084258ccdde24e31544c5074b90bf3a530e
 LLVM_REPO=https://github.com/llvm/llvm-project.git
 LLVM_TAG=llvmorg-22.1.8
 LLVM_COMMIT=ca7933e47d3a3451d81e72ac174dcb5aa28b59d1
@@ -378,7 +378,11 @@ build_kernel() {
 	done
 	if [ -n "$stale" ]; then
 		"${make_cmd[@]}" "${frags[@]}"
-		check_config "$out" "${frags[@]}" || exit 1
+		# Partial series during the 6.18 backport do not have every driver
+		# option of kw_defconfig yet; KW_SKIP_CHECK_CONFIG=1 skips the check.
+		if [ "${KW_SKIP_CHECK_CONFIG:-0}" != 1 ]; then
+			check_config "$out" "${frags[@]}" || exit 1
+		fi
 	fi
 	"${make_cmd[@]}" -j"$jobs" vmlinux
 	echo "kernel ($variant): $out/vmlinux"
