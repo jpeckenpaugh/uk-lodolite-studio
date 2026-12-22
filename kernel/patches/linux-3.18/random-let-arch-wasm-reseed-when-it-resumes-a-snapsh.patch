@@ -1,0 +1,99 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pooya Parsa <pooya@pi0.io>
+Date: Sun, 15 Nov 2026 14:06:30 +0000
+Subject: [PATCH] random: let arch/wasm reseed when it resumes a snapshot
+
+add_vmfork_randomness() exists only with CONFIG_VMGENID, the ACPI and
+device tree driver for a hypervisor's VM generation ID. arch/wasm resumes
+snapshots itself (CONFIG_KW_PARK) and needs the same reseed, so that two
+machines resumed from one snapshot do not share the CRNG's output. Build
+it, and the vmfork notifier chain, with CONFIG_KW_PARK as well.
+Adapted to Linux 3.18.140: 3.18 has no VMGENID support, CRNG or add_bootloader_randomness(); add the vmfork notifier chain and add_vmfork_randomness() guarded by CONFIG_VMGENID || CONFIG_KW_PARK, mixing the ID into both pools via add_device_randomness() and providing header stubs when disabled.
+---
+ drivers/char/random.c  | 31 +++++++++++++++++++++++++++++++
+ include/linux/random.h | 20 ++++++++++++++++++++
+ 2 files changed, 51 insertions(+)
+
+diff --git a/drivers/char/random.c b/drivers/char/random.c
+--- a/drivers/char/random.c
++++ b/drivers/char/random.c
+@@ -260,6 +260,7 @@
+ #include <linux/irq.h>
+ #include <linux/syscalls.h>
+ #include <linux/completion.h>
++#include <linux/notifier.h>
+ 
+ #include <asm/processor.h>
+ #include <asm/uaccess.h>
+@@ -754,6 +755,36 @@ void add_device_randomness(const void *buf, unsigned int size)
+ }
+ EXPORT_SYMBOL(add_device_randomness);
+ 
++/* arch/wasm (CONFIG_KW_PARK) calls it when it resumes from a snapshot. */
++#if IS_ENABLED(CONFIG_VMGENID) || IS_ENABLED(CONFIG_KW_PARK)
++static BLOCKING_NOTIFIER_HEAD(vmfork_chain);
++
++/*
++ * Handle a new unique VM ID, which is unique, not secret, so we don't
++ * credit it, but we do mix it into both pools immediately so that the
++ * next output of two machines resumed from one snapshot differs.
++ */
++void add_vmfork_randomness(const void *unique_vm_id, size_t len)
++{
++	add_device_randomness(unique_vm_id, (unsigned int)len);
++	pr_notice("crng reseeded due to virtual machine fork\n");
++	blocking_notifier_call_chain(&vmfork_chain, 0, NULL);
++}
++EXPORT_SYMBOL_GPL(add_vmfork_randomness);
++
++int register_random_vmfork_notifier(struct notifier_block *nb)
++{
++	return blocking_notifier_chain_register(&vmfork_chain, nb);
++}
++EXPORT_SYMBOL_GPL(register_random_vmfork_notifier);
++
++int unregister_random_vmfork_notifier(struct notifier_block *nb)
++{
++	return blocking_notifier_chain_unregister(&vmfork_chain, nb);
++}
++EXPORT_SYMBOL_GPL(unregister_random_vmfork_notifier);
++#endif
++
+ static struct timer_rand_state input_timer_state = INIT_TIMER_RAND_STATE;
+ 
+ /*
+diff --git a/include/linux/random.h b/include/linux/random.h
+--- a/include/linux/random.h
++++ b/include/linux/random.h
+@@ -8,11 +8,31 @@
+ 
+ #include <uapi/linux/random.h>
+ 
++struct notifier_block;
++
+ extern void add_device_randomness(const void *, unsigned int);
+ extern void add_input_randomness(unsigned int type, unsigned int code,
+ 				 unsigned int value);
+ extern void add_interrupt_randomness(int irq, int irq_flags);
+ 
++#if IS_ENABLED(CONFIG_VMGENID) || IS_ENABLED(CONFIG_KW_PARK)
++void add_vmfork_randomness(const void *unique_vm_id, size_t len);
++int register_random_vmfork_notifier(struct notifier_block *nb);
++int unregister_random_vmfork_notifier(struct notifier_block *nb);
++#else
++static inline void add_vmfork_randomness(const void *unique_vm_id, size_t len)
++{
++}
++static inline int register_random_vmfork_notifier(struct notifier_block *nb)
++{
++	return 0;
++}
++static inline int unregister_random_vmfork_notifier(struct notifier_block *nb)
++{
++	return 0;
++}
++#endif
++
+ extern void get_random_bytes(void *buf, int nbytes);
+ extern void get_random_bytes_arch(void *buf, int nbytes);
+ void generate_random_uuid(unsigned char uuid_out[16]);
