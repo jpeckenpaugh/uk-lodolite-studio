@@ -1,0 +1,116 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pooya Parsa <pooya@pi0.io>
+Date: Mon, 16 Nov 2026 16:06:57 +0000
+Subject: [PATCH] sched: let an arch hold tasks on their CPU except where they
+ can restart
+
+On wasm a task's stack lives in the host thread of the CPU that started
+it, which alone can resume it. ARCH_TASKS_STAY_ON_CPU says that the
+arch holds every task with migrate_disable() from its first run, and
+lets it go only where it can drop the stack and start the task again
+on a fresh one on another CPU. The scheduler already keeps held tasks
+on their CPU everywhere.
+
+For a user task that point is the reschedule on its way to user mode,
+where its state is all in pt_regs and task_struct: the exit-to-user
+loop calls arch_exit_to_user_mode_schedule() there instead of
+schedule() (the default). The arch releases the task with
+sched_stay_release(), which enables migration as migrate_enable()
+would and, if an affinity change excluded the CPU meanwhile, has the
+stopper move the task as soon as it is off the CPU. A task that then
+starts on a fresh stack finishes the switch with
+sched_stay_switch_tail(): schedule_tail() without the child TID store
+and without recalculating TIF_SIGPENDING, which the restart of an
+interrupted system call may still need.
+
+An affinity change that excludes the CPU of a held task would install a
+pending migration and wait for a migrate_enable() that may come only
+after the task's next sleep. If the arch can move the task later
+(arch_stay_may_move(): a user task, or a kthread moving itself), record
+the mask and return; arch_stay_move() makes the task release itself
+soon. Otherwise fail with EBUSY. A stopper that finds a held task a
+waiter wants elsewhere also asks it to move.
+
+Where the scheduler would have moved a held task itself, it names the
+CPU to the arch instead (arch_stay_move_to()), which may pass it to
+sched_stay_release() on the task's way to user mode: sched_exec(), whose
+stopper cannot move a held task (and which now asks with the task's own
+mask, since cpus_ptr has been its CPU's since it last switched out), and
+the wakeup of a held task on a busy CPU (the waker's CPU for a WF_SYNC
+wakeup from another CPU, as wake_affine_idle() would, else an idle CPU).
+Nothing interrupts a sleeper: the task finishes its system call where
+it slept, and only then may move.
+Adapted to Linux 3.18.140 (partial): add CONFIG_ARCH_TASKS_STAY_ON_CPU and the sched.h declarations/stubs so arch/wasm can select the option only with SMP. The scheduler core and generic-entry hooks are deferred: 3.18 has no migrate_disable()/is_migration_disabled()/migration_pending, no affinity_context or __do_set_cpus_allowed(), and no include/linux/irq-entry-common.h or kernel/entry/common.c exit_to_user_mode_loop(). Those need a separate SMP port.
+---
+ include/linux/sched.h | 24 ++++++++++++++++++++++++
+ init/Kconfig          | 24 ++++++++++++++++++++++++
+ 2 files changed, 48 insertions(+)
+
+diff --git a/include/linux/sched.h b/include/linux/sched.h
+--- a/include/linux/sched.h
++++ b/include/linux/sched.h
+@@ -2103,6 +2103,30 @@ static inline int set_cpus_allowed(struct task_struct *p, cpumask_t new_mask)
+ }
+ #endif
+ 
++#ifdef CONFIG_ARCH_TASKS_STAY_ON_CPU
++/* Tasks held on their CPU by their stack (init/Kconfig, ARCH_TASKS_STAY_ON_CPU). */
++extern bool sched_stay_release(int dest);
++extern void sched_stay_switch_tail(struct task_struct *prev);
++/*
++ * Arch, called with p->pi_lock held (and its runqueue's lock, but for a
++ * wakeup). May @p, held, be given an affinity that excludes its CPU (and
++ * move later)? If so, arch_stay_move() then asks it to reach
++ * sched_stay_release() soon.
++ */
++extern bool arch_stay_may_move(struct task_struct *p);
++extern void arch_stay_move(struct task_struct *p);
++/*
++ * Arch, called with p->pi_lock held: @p, held, would do better on @cpu
++ * (sched_exec(), or a wakeup on its busy CPU). The arch may pass @cpu to
++ * sched_stay_release() on @p's way back to user mode.
++ */
++extern void arch_stay_move_to(struct task_struct *p, int cpu);
++#else
++static inline bool arch_stay_may_move(struct task_struct *p) { return false; }
++static inline void arch_stay_move(struct task_struct *p) { }
++static inline void arch_stay_move_to(struct task_struct *p, int cpu) { }
++#endif
++
+ /*
+  * Do not use outside of architecture code which knows its limitations.
+  *
+diff --git a/init/Kconfig b/init/Kconfig
+--- a/init/Kconfig
++++ b/init/Kconfig
+@@ -888,6 +888,30 @@ config GENERIC_SCHED_CLOCK
+ config ARCH_SUPPORTS_NUMA_BALANCING
+ 	bool
+ 
++#
++# For architectures whose tasks can move to another CPU only at certain
++# points (wasm: a task's stack lives in the host thread of the CPU that
++# ran it, and only that thread can resume it). The arch holds every task
++# on its CPU with migrate_disable() from its first run on, and releases it
++# where it can drop the stack and start the task again on a fresh one
++# elsewhere: a user task at the reschedule on its way to user mode
++# (arch_exit_to_user_mode_schedule(), which calls sched_stay_release()),
++# a kthread at a restart point (arch_kthread_restart_point(),
++# linux/kthread.h). An affinity change that excludes the CPU of a held
++# user task is recorded without waiting, and the task moves on its next
++# way to user mode (arch_stay_move()); for a held kthread it fails with
++# EBUSY instead of waiting for a migrate_enable() that may never come.
++# Where the scheduler would have moved a held task to another CPU itself
++# (sched_exec(), a wakeup on a busy CPU while another is idle), it names
++# that CPU to the arch instead (arch_stay_move_to()), which may move the
++# task there on its way to user mode.
++#
++# On 3.18 the scheduler core hooks are deferred (3.18 has no
++# migrate_disable()/migration_pending); the config and declarations are
++# provided so arch/wasm can select it only with SMP.
++config ARCH_TASKS_STAY_ON_CPU
++	bool
++
+ #
+ # For architectures that know their GCC __int128 support is sound
+ #
