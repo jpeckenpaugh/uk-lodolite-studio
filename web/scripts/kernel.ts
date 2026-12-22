@@ -562,7 +562,11 @@ export function pageSource(dev: boolean): Promise<PageSource> {
 }
 
 /** A build's file name for an image: NAME-<16 hex digits of its sha256>.erofs (or .ext4). */
-export const servedName = (d: PageImage) => `${d.name}-${d.sha256.slice(0, 16)}${path.extname(d.file)}`;
+// KW_DISTRO_SUFFIX: appended to the served name for hosts that compress
+// application/octet-stream (Cloudflare gzips .erofs and breaks Range
+// responses with ERR_CONTENT_DECODING_FAILED). A non-compressible extension
+// such as ".zip" keeps the image served as-is.
+export const servedName = (d: PageImage) => `${d.name}-${d.sha256.slice(0, 16)}${path.extname(d.file)}${process.env.KW_DISTRO_SUFFIX ?? ""}`;
 
 /** The dev server's images again (sizes, ids and hashes as the files are now: an image may have been rebuilt). */
 export async function rescanImages(s: PageSource): Promise<PageImage[]> {
