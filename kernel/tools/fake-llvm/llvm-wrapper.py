@@ -136,9 +136,10 @@ def rewrite_lld(original_args):
 
         if group is not None:
             if arg == "--end-group":
-                # Workaround: we add it twice, which hopefully is enough.
+                # Workaround: re-add archives only (direct objects must not be
+                # linked twice; 3.18 puts all built-in.o in the group).
                 args.extend(group)
-                args.extend(group)
+                args.extend([g for g in group if g.endswith(".a")])
                 group = None
             elif arg.startswith("-"):
                 raise RuntimeError(f"argument inside --start/end-group: {arg}")
@@ -155,8 +156,8 @@ def rewrite_lld(original_args):
             # Positive cases should be handled in the flow above instead (to avoid self-trigger).
             raise RuntimeError("stray --end-group without start")
 
-        elif arg.startswith("--build-id="):
-            # Tracked in LLVM D107662.
+        elif arg.startswith("--build-id"):
+            # Tracked in LLVM D107662 (also catches bare --build-id from 3.18).
             # Drop for now.
             continue
 
