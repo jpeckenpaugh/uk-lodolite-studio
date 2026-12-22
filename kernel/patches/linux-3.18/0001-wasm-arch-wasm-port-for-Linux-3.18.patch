@@ -111,7 +111,7 @@ Subject: [PATCH] wasm: arch/wasm port for Linux 3.18
  arch/wasm/kernel/syscall_table.c          |   20 +
  arch/wasm/kernel/time.c                   |  135 +++
  arch/wasm/kernel/traps.c                  |  354 ++++++
- arch/wasm/kernel/vmlinux.lds.S            |  189 +++
+ arch/wasm/kernel/vmlinux.lds.S            |  190 +++
  arch/wasm/kernel/wait.c                   |  272 +++++
  arch/wasm/kernel/wasi.c                   |  384 +++++++
  arch/wasm/lib/Makefile                    |    4 +
@@ -122,7 +122,7 @@ Subject: [PATCH] wasm: arch/wasm port for Linux 3.18
  arch/wasm/mm/init.c                       |   79 ++
  arch/wasm/mm/sigpage.c                    |   64 ++
  arch/wasm/mm/tlb.c                        |  397 +++++++
- 118 files changed, 11728 insertions(+)
+ 118 files changed, 11729 insertions(+)
  create mode 100644 arch/wasm/Kbuild
  create mode 100644 arch/wasm/Kconfig
  create mode 100644 arch/wasm/Kconfig.debug
@@ -10707,7 +10707,7 @@ diff --git a/arch/wasm/kernel/vmlinux.lds.S b/arch/wasm/kernel/vmlinux.lds.S
 new file mode 100644
 --- /dev/null
 +++ b/arch/wasm/kernel/vmlinux.lds.S
-@@ -0,0 +1,189 @@
+@@ -0,0 +1,190 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +
 +#include <asm/asm-offsets.h>
@@ -10894,8 +10894,9 @@ new file mode 100644
 +/*
 + * Due to the way linker scripts are implemented in wasm-ld, any symbol-alias
 + * assignments have to happen after the symbol has been placed into the output.
++ * (jiffies is aliased to jiffies_64 in kernel/time/timer.c: wasm-ld resolved
++ * this assignment to the start of .data instead.)
 + */
-+jiffies = jiffies_64;
 +init_stack = init_thread_union;
 diff --git a/arch/wasm/kernel/wait.c b/arch/wasm/kernel/wait.c
 new file mode 100644

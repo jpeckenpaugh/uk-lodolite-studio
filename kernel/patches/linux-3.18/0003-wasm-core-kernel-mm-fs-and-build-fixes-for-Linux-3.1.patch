@@ -22,6 +22,7 @@ Subject: [PATCH] wasm: core kernel, mm, fs and build fixes for Linux 3.18
  include/linux/init_task.h             |   1 +
  include/linux/input.h                 |   1 +
  include/linux/irq-entry-common.h      |  15 +
+ include/linux/jiffies.h               |   2 +-
  include/linux/kbuild.h                |   6 +-
  include/linux/kernel.h                |   5 +
  include/linux/kthread.h               |  37 +++
@@ -59,6 +60,7 @@ Subject: [PATCH] wasm: core kernel, mm, fs and build fixes for Linux 3.18
  kernel/smp.c                          |   9 +
  kernel/smpboot.c                      |   2 +
  kernel/sys_ni.c                       |   1 -
+ kernel/time/timer.c                   |   8 +
  kernel/workqueue.c                    |  25 +-
  lib/string.c                          |  13 +
  mm/Kconfig                            |  13 +-
@@ -71,7 +73,7 @@ Subject: [PATCH] wasm: core kernel, mm, fs and build fixes for Linux 3.18
  scripts/mod/Makefile                  |   4 +-
  scripts/mod/mk_elfconfig.c            |   9 +-
  usr/initramfs_data.S                  |  13 +
- 67 files changed, 1491 insertions(+), 116 deletions(-)
+ 69 files changed, 1500 insertions(+), 117 deletions(-)
  create mode 100644 include/asm-generic/panic.h
  create mode 100644 include/asm-generic/seccomp.h
  create mode 100644 include/asm-generic/thread_info_tif.h
@@ -531,6 +533,18 @@ new file mode 100644
 +static inline void irq_enter_rcu(void) { irq_enter(); }
 +static inline void irq_exit_rcu(void) { irq_exit(); }
 +#endif
+diff --git a/include/linux/jiffies.h b/include/linux/jiffies.h
+--- a/include/linux/jiffies.h
++++ b/include/linux/jiffies.h
+@@ -74,7 +74,7 @@ extern int register_refined_jiffies(long clock_tick_rate);
+  * get_jiffies_64() will do this for you as appropriate.
+  */
+ extern u64 __jiffy_data jiffies_64;
+-extern unsigned long volatile __jiffy_data jiffies;
++extern unsigned long volatile jiffies;
+ 
+ #if (BITS_PER_LONG < 64)
+ u64 get_jiffies_64(void);
 diff --git a/include/linux/kbuild.h b/include/linux/kbuild.h
 --- a/include/linux/kbuild.h
 +++ b/include/linux/kbuild.h
@@ -1955,6 +1969,24 @@ diff --git a/kernel/sys_ni.c b/kernel/sys_ni.c
  
  /* arch-specific weak syscall entries */
  cond_syscall(sys_pciconfig_read);
+diff --git a/kernel/time/timer.c b/kernel/time/timer.c
+--- a/kernel/time/timer.c
++++ b/kernel/time/timer.c
+@@ -56,6 +56,14 @@ __visible u64 jiffies_64 __cacheline_aligned_in_smp = INITIAL_JIFFIES;
+ 
+ EXPORT_SYMBOL(jiffies_64);
+ 
++/*
++ * wasm-ld resolved the linker-script alias "jiffies = jiffies_64" to the
++ * start of .data, not to jiffies_64, so jiffies was a different variable
++ * (stuck at 0 while jiffies_64 advanced). Alias it in C instead: the same
++ * 64-bit storage, as on other 64-bit architectures.
++ */
++extern unsigned long volatile jiffies __attribute__((alias("jiffies_64")));
++
+ /*
+  * per-CPU timer vector definitions:
+  */
 diff --git a/kernel/workqueue.c b/kernel/workqueue.c
 --- a/kernel/workqueue.c
 +++ b/kernel/workqueue.c
