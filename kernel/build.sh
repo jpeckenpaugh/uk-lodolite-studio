@@ -114,8 +114,13 @@ use_real_host_tools
 # Kernel base: Linux v6.18.70 (longterm) from kernel.org, fetched by exact
 # commit (shallow). The l6 backport series targets 6.18.70; the 7.3.8 base was
 # 5c986616994475d0e5f56f22dfddd2fadcd2c07b.
+# l3/arch: Linux 3.18.140 backport. 3.18.140 is the final 3.18 LTS tarball;
+# the baseline commit below is the git commit of the local tarball tree
+# (/tmp/linux-src/linux-3.18.140.tar.xz). Override LINUX_BASE with the
+# canonical kernel.org stable commit when a fresh tree is fetched, or pass
+# KSRC=<existing 3.18.140 git tree>.
 LINUX_REPO="${LINUX_REPO:-https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git}"
-LINUX_BASE=c56bb084258ccdde24e31544c5074b90bf3a530e
+LINUX_BASE="${LINUX_BASE:-d212db1ffd40f5cadcde6910e0271bcbb45d221f}"
 LLVM_REPO=https://github.com/llvm/llvm-project.git
 LLVM_TAG=llvmorg-22.1.8
 LLVM_COMMIT=ca7933e47d3a3451d81e72ac174dcb5aa28b59d1
@@ -365,9 +370,17 @@ build_kernel() {
 	prepare_kernel_tree
 	kernel_stamps
 	kwemu="$(kwemu_obj "$variant")" || exit 1
+	# 3.18 kbuild has no LLVM=1 support: pass the toolchain wrappers and the
+	# host compiler explicitly. The fake-llvm wrapper finds the real tools
+	# through REAL_LLVM; LDFLAGS=-mwasm64 reaches subdir built-in.o links.
+	local ff="$root/kernel/tools/fake-llvm" tc="$toolchain"
+	export REAL_LLVM="$tc"
 	local make_cmd=(make -C "$ksrc" O="$out" ARCH=wasm
-		LLVM="$root/kernel/tools/fake-llvm/" REAL_LLVM="$toolchain/"
-		CROSS_COMPILE=wasm64-unknown-unknown- HOSTCC=gcc KWEMU="$kwemu")
+		CC="$ff/clang" LD="$ff/ld.lld" AR="$ff/llvm-ar" NM="$ff/llvm-nm"
+		OBJCOPY="$ff/llvm-objcopy" OBJDUMP="$ff/llvm-objdump"
+		STRIP="$ff/llvm-strip"
+		HOSTCC=gcc HOSTCFLAGS="-fcommon -Wall" LDFLAGS=-mwasm64
+		KWEMU="$kwemu")
 	# The wrapper (python3) and Kbuild find clang/wasm-ld through REAL_LLVM.
 	mkdir -p "$out"
 	# (Re)configure when there is no .config or a fragment changed since, and
