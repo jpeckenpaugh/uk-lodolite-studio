@@ -40,19 +40,19 @@ does not take.
  .../userspace-api/ioctl/ioctl-number.rst      |   1 +
  drivers/misc/Kconfig                          |  11 +
  drivers/misc/Makefile                         |   1 +
- drivers/misc/kwshm.c                          | 699 ++++++++++++++++++
+ drivers/misc/kwshm.c                          | 716 ++++++++++++++++++
  include/uapi/linux/kwshm.h                    |  44 ++
- 5 files changed, 756 insertions(+)
+ 5 files changed, 773 insertions(+)
  create mode 100644 drivers/misc/kwshm.c
  create mode 100644 include/uapi/linux/kwshm.h
 
 diff --git a/Documentation/userspace-api/ioctl/ioctl-number.rst b/Documentation/userspace-api/ioctl/ioctl-number.rst
 --- a/Documentation/userspace-api/ioctl/ioctl-number.rst
 +++ b/Documentation/userspace-api/ioctl/ioctl-number.rst
-@@ -386,6 +386,7 @@ Code  Seq#    Include File                                             Comments
+@@ -384,6 +384,7 @@ Code  Seq#    Include File                                             Comments
+ 0xB8  01-02  uapi/misc/mrvl_cn10k_dpi.h                                Marvell CN10K DPI driver
+ 0xB8  all    uapi/linux/mshv.h                                         Microsoft Hyper-V /dev/mshv driver
                                                                         <mailto:linux-hyperv@vger.kernel.org>
- 0xBA  00-0F  uapi/linux/liveupdate.h                                   Pasha Tatashin
-                                                                        <mailto:pasha.tatashin@soleen.com>
 +0xBB  00-0F  uapi/linux/kwshm.h                                        unkernel host shmem access
  0xC0  00-0F  linux/usb/iowarrior.h
  0xCA  00-0F  uapi/misc/cxl.h                                           Dead since 6.15
@@ -60,7 +60,7 @@ diff --git a/Documentation/userspace-api/ioctl/ioctl-number.rst b/Documentation/
 diff --git a/drivers/misc/Kconfig b/drivers/misc/Kconfig
 --- a/drivers/misc/Kconfig
 +++ b/drivers/misc/Kconfig
-@@ -581,6 +581,17 @@ source "drivers/misc/bcm-vk/Kconfig"
+@@ -657,6 +657,17 @@ source "drivers/misc/bcm-vk/Kconfig"
  source "drivers/misc/cardreader/Kconfig"
  source "drivers/misc/uacce/Kconfig"
  source "drivers/misc/pvpanic/Kconfig"
@@ -81,16 +81,16 @@ diff --git a/drivers/misc/Kconfig b/drivers/misc/Kconfig
 diff --git a/drivers/misc/Makefile b/drivers/misc/Makefile
 --- a/drivers/misc/Makefile
 +++ b/drivers/misc/Makefile
-@@ -71,3 +71,4 @@ obj-y				+= keba/
+@@ -75,3 +75,4 @@ obj-$(CONFIG_MCHP_LAN966X_PCI)	+= lan966x-pci.o
+ obj-y				+= keba/
  obj-y				+= amd-sbi/
  obj-$(CONFIG_MISC_RP1)		+= rp1/
- obj-$(CONFIG_INTEL_SSEI)	+= issei/
 +obj-$(CONFIG_KWSHM)		+= kwshm.o
 diff --git a/drivers/misc/kwshm.c b/drivers/misc/kwshm.c
 new file mode 100644
 --- /dev/null
 +++ b/drivers/misc/kwshm.c
-@@ -0,0 +1,699 @@
+@@ -0,0 +1,716 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * kwshm: the JavaScript host (unkernel) reads and writes the pages of guest
@@ -127,7 +127,7 @@ new file mode 100644
 + *    file in /dev/shm, refresh, check, close) and raises WASM_IRQ_SHM; a
 + *    work item takes them with wasm_driver_shm_request() and answers each
 + *    with wasm_driver_shm_reply(). Names are single path components; the
-+ *    lookup runs with init's fs (scoped_with_init_fs(): a kworker's own
++ *    lookup runs with init's fs (kwshm_enter_init_fs(): a kworker's own
 + *    root is nullfs), and only regular shmem files are accepted.
 + *  - By fd, from the guest: ioctl KWSHM_IOC_EXPORT on /dev/kwshm
 + *    (include/uapi/linux/kwshm.h) returns an id that a guest program sends
@@ -151,6 +151,7 @@ new file mode 100644
 +#include <linux/fs_struct.h>
 +#include <linux/idr.h>
 +#include <linux/init.h>
++#include <linux/init_task.h>
 +#include <linux/interrupt.h>
 +#include <linux/kwshm.h>
 +#include <linux/magic.h>
@@ -565,16 +566,32 @@ new file mode 100644
 +}
 +
 +/*
-+ * A regular shmem file in /dev/shm, opened (or created) for the host. Called
-+ * from a work item, whose fs is rooted at nullfs: resolve in init's.
++ * A regular shmem file in /dev/shm, opened (or created) for the host from a
++ * work item, whose fs is rooted at nullfs: a path lookup under it finds
++ * nothing. Swap in init's fs around the lookup; nothing else runs meanwhile.
 + */
++static struct fs_struct *kwshm_enter_init_fs(void)
++{
++	struct fs_struct *old = current->fs;
++
++	current->fs = &init_fs;
++	return old;
++}
++
++static void kwshm_leave_init_fs(struct fs_struct *old)
++{
++	current->fs = old;
++}
++
 +static struct file *kwshm_open_name(const char *name, bool create, umode_t mode,
 +				    u64 size, u32 *flags)
 +{
-+	struct file *f = ERR_PTR(-ENOENT);
++	struct fs_struct *old_fs;
++	struct file *f;
 +
-+	scoped_with_init_fs()
-+		f = __kwshm_open_name(name, create, mode, size, flags);
++	old_fs = kwshm_enter_init_fs();
++	f = __kwshm_open_name(name, create, mode, size, flags);
++	kwshm_leave_init_fs(old_fs);
 +	return f;
 +}
 +
