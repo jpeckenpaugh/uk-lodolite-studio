@@ -1,0 +1,16 @@
+// Page entry: with a multi-kernel catalog (dev server, vendor/kernels) and no
+// kernel chosen yet (?kernel= or the saved choice), show the chooser first and
+// load the app only after the user picks. A single-kernel build (no catalog)
+// loads the app directly, as before.
+import { kernelCatalog } from "virtual:unkernel-kernel";
+
+const params = new URLSearchParams(location.search);
+let saved: string | null = null;
+try { saved = localStorage.getItem("kw.kernel"); } catch { /* storage blocked */ }
+const hasChoice = params.has("kernel") || (!!saved && kernelCatalog.some((k) => k.id === saved));
+if (kernelCatalog.length > 1 && (params.get("choose") === "1" || (!hasChoice && params.get("boot") !== "1"))) {
+	const { showChooser } = await import("./chooser.ts");
+	showChooser(kernelCatalog, params);
+} else {
+	await import("./main.tsx");
+}

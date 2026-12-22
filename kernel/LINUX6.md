@@ -83,6 +83,28 @@ pnpm -C web dev --host 127.0.0.1 --port 8091
 # http://127.0.0.1:8091/?distro=alpine
 ```
 
+## Local kernel/distro chooser (dev server prototype)
+
+When `vendor/kernels/<id>/` exists, the dev server builds a small catalog and
+the page shows a "Choose a machine" screen on first load:
+
+```
+vendor/kernels/<id>/meta.json            { id, label, status, note, defaultDistro }
+vendor/kernels/<id>/bundle/unkernel.wasm base bundle (with SMP patch if any)
+vendor/kernels/<id>/distro/*.erofs       distro images
+vendor/kernels/<id>/distro/distros.json  optional (image ids)
+```
+
+The catalog is virtual (`kernelCatalog` in `web/scripts/kernel-plugin.ts`,
+dev only); `entry.ts` shows `chooser.ts` when no `?kernel=`/saved choice exists
+and then reloads with `?kernel=<id>&distro=<name>`. The choice is remembered in
+`localStorage` (`kw.kernel`); `?choose=1` opens the chooser again, `?boot=1`
+skips it. `config.ts` picks the selected kernel's UP/SMP bundle URLs and
+distro list; a single-kernel build (no catalog) behaves as before.
+
+For this local prototype `vendor/kernels/` has `linux-7.3` (upstream 7.3.8
+bundle + Alpine + Debian) and `linux-6.18` (this backport's bundle + Alpine).
+
 ## Verification (6.18.70)
 
 - `kwtest: 0 failure(s)` on UP `vmlinux`, lowered `vmlinux32.wasm`, default

@@ -29,4 +29,15 @@ declare module "virtual:unkernel-kernel" {
 	export const glUrl: URL | null;
 	export const vkShaderUrl: URL | null;
 	export const distros: { name: string; url: string; size: number; imageId?: string }[];
+	/** Optional multi-kernel catalog (dev server's vendor/kernels); empty for a single-kernel build. */
+	export const kernelCatalog: {
+		id: string;
+		label: string;
+		status: string;
+		note: string;
+		defaultDistro: string;
+		up: string;
+		smp: string | null;
+		distros: { name: string; label: string; url: string; size: number; imageId?: string }[];
+	}[];
 }

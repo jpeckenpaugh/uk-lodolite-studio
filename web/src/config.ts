@@ -227,8 +227,8 @@
 //                                      warm pre-installs them, step ids pick a subset
 //                                      (showcase.ts); read in launcher.ts
 //   ?simulate=nojspi,oom,lowmem        URL only: fake a failure (for tests)
-import { DEFAULT_MEMORY_FALLBACK_MIB, MAX_CPUS, autoMemoryMiB, glUrl, kernelSmpUrl, kernelUrl, opfsBlocker, vkShaderUrl, webCpuBlocker } from "./sdk.ts";
-import { distros as DISTROS } from "virtual:unkernel-kernel";
+import { DEFAULT_MEMORY_FALLBACK_MIB, MAX_CPUS, autoMemoryMiB, glUrl, kernelSmpUrl as defaultKernelSmpUrl, kernelUrl as defaultKernelUrl, opfsBlocker, vkShaderUrl, webCpuBlocker } from "./sdk.ts";
+import { distros as DISTROS, kernelCatalog } from "virtual:unkernel-kernel";
 import { autoSuspendDefault, parseAutoSuspend } from "./autosuspend.ts";
 
 /** A distro image the page offers (virtual:unkernel-kernel). */
@@ -241,10 +241,32 @@ export interface DistroEntry {
 	imageId?: string;
 }
 
-/** The images offered, debian first. */
-export const DISTROS_OFFERED: readonly DistroEntry[] = DISTROS;
-/** The ?distro= default. */
-export const DEFAULT_DISTRO = DISTROS_OFFERED.find((d) => d.name === "debian")?.name ?? DISTROS_OFFERED[0]?.name ?? "none";
+/** One kernel entry of the dev catalog (vendor/kernels; empty in a single-kernel build). */
+export interface KernelCatalogEntry {
+	id: string;
+	label: string;
+	status: string;
+	note: string;
+	defaultDistro: string;
+	up: string;
+	smp: string | null;
+	distros: { name: string; label: string; url: string; size: number; imageId?: string }[];
+}
+
+export const KERNEL_CATALOG: readonly KernelCatalogEntry[] = kernelCatalog;
+/** The kernel choice (localStorage, set by the chooser; separate from SETTINGS_KEY). */
+export const KERNEL_KEY = "kw.kernel";
+export function savedKernel(): string | null {
+	try { return localStorage.getItem(KERNEL_KEY); } catch { return null; }
+}
+
+/** The images offered, debian first. Updated by readConfig() to the selected kernel's images. */
+export let DISTROS_OFFERED: readonly DistroEntry[] = DISTROS;
+/** The ?distro= default. Updated by readConfig() to the selected kernel's default. */
+export let DEFAULT_DISTRO = DISTROS_OFFERED.find((d) => d.name === "debian")?.name ?? DISTROS_OFFERED[0]?.name ?? "none";
+/** The selected kernel's URLs (readConfig() sets them from KERNEL_CATALOG, else the single build's). */
+let activeKernelUrl: URL = defaultKernelUrl;
+let activeKernelSmpUrl: URL | null = defaultKernelSmpUrl;
 
 /**
  * Plain-HTTP hosts the guest's network answers with fetch() (net.ts), each
@@ -627,7 +649,7 @@ export { MAX_CPUS };
  * that cannot start CPUs boots the SMP kernel on one CPU (boot.ts says so).
  */
 export function smpBlocker(): string | null {
-	if (!kernelSmpUrl) return "this page's kernel has no SMP build (its base bundle carries no SMP patch: kernel/build.sh smp, then base)";
+	if (!activeKernelSmpUrl) return "this page's kernel has no SMP build (its base bundle carries no SMP patch: kernel/build.sh smp, then base)";
 	const why = webCpuBlocker({ worker: true });
 	if (why) return why;
 	if ((navigator.hardwareConcurrency || 1) < 2) return "this device reports a single CPU thread";
@@ -693,6 +715,21 @@ export function readConfig(search: string = location.search, saved: Record<strin
 	for (const k of SETTING_NAMES) if (url.has(k)) params.set(k, url.get(k)!);
 	if (params.get("net") === "0") params.set("wisp", "0");
 	params.delete("net");
+	// Kernel catalog (dev chooser): ?kernel=, else the saved choice, else the first entry.
+	const wantedKernel = url.get("kernel") ?? savedKernel();
+	const kentry = KERNEL_CATALOG.find((k) => k.id === wantedKernel) ?? KERNEL_CATALOG.find((k) => k.id === "linux-6.18") ?? KERNEL_CATALOG[0] ?? null;
+	if (kentry) {
+		DISTROS_OFFERED = kentry.distros.map((d) => ({ name: d.name, url: d.url, size: d.size, ...(d.imageId ? { imageId: d.imageId } : {}) }));
+		DEFAULT_DISTRO = kentry.distros.some((d) => d.name === kentry.defaultDistro) ? kentry.defaultDistro
+			: kentry.distros.find((d) => d.name === "debian")?.name ?? kentry.distros[0]?.name ?? "none";
+		activeKernelUrl = new URL(kentry.up, location.href);
+		activeKernelSmpUrl = kentry.smp ? new URL(kentry.smp, location.href) : null;
+	} else {
+		DISTROS_OFFERED = DISTROS;
+		DEFAULT_DISTRO = DISTROS_OFFERED.find((d) => d.name === "debian")?.name ?? DISTROS_OFFERED[0]?.name ?? "none";
+		activeKernelUrl = defaultKernelUrl;
+		activeKernelSmpUrl = defaultKernelSmpUrl;
+	}
 	const coarse = isCoarse();
 	const mobileUA = isMobileUA();
 	const mobile = coarse || mobileUA;
@@ -776,7 +813,7 @@ export function readConfig(search: string = location.search, saved: Record<strin
 	const store = datastoreFor(url.get("datastore"), workerParam || cpus > 1);
 	return {
 		settings: Object.fromEntries(params),
-		kernelUrl: pageRef(kernelUrl),
+		kernelUrl: pageRef(activeKernelUrl),
 		distro,
 		distroParam,
 		distroWhy,
@@ -820,7 +857,7 @@ export function readConfig(search: string = location.search, saved: Record<strin
 		workerParam,
 		workerDefault,
 		workerAsked,
-		kernelSmpUrl: kernelSmpUrl ? pageRef(kernelSmpUrl) : null,
+		kernelSmpUrl: activeKernelSmpUrl ? pageRef(activeKernelSmpUrl) : null,
 		smpParam,
 		cpuDefault,
 		cpus,

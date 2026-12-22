@@ -28,12 +28,75 @@
 // copies into its output itself (the page: unkernel:distro-images in its
 // vite.config.ts); `buildImages: false` lists none. A release's files are
 // the mirror's URLs in both, and nothing is emitted.
-import { createReadStream } from "node:fs";
-import { readFile, stat } from "node:fs/promises";
+import { createReadStream, existsSync } from "node:fs";
+import { readFile, readdir, stat } from "node:fs/promises";
+import path from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
 import { distroReply } from "../server/range.ts";
 import { GL_FILES, VK_FILE, baseSplit, pageSource, rescanImages, splitBase, type PageImage } from "./kernel.ts";
+
+/** vendor/kernels/<id>/: optional multi-kernel catalog for the local chooser (dev server only). */
+const CATALOG_DIR = path.resolve(import.meta.dirname, "../../vendor/kernels");
+
+interface CatalogDistro { name: string; label: string; url: string; size: number; imageId?: string }
+interface CatalogKernel { id: string; label: string; status: string; note: string; defaultDistro: string; up: string; smp: string | null; distros: CatalogDistro[] }
+
+/** Reads vendor/kernels/<id>/{meta.json,bundle/unkernel.wasm,distro/*.erofs|ext4,distro/distros.json} for the dev chooser. */
+async function loadDevCatalog(): Promise<CatalogKernel[]> {
+	if (!existsSync(CATALOG_DIR)) return [];
+	const out: CatalogKernel[] = [];
+	for (const ent of (await readdir(CATALOG_DIR, { withFileTypes: true })).filter((d) => d.isDirectory()).sort((a, b) => a.name.localeCompare(b.name))) {
+		const dir = path.join(CATALOG_DIR, ent.name);
+		const metaFile = path.join(dir, "meta.json");
+		const base = path.join(dir, "bundle/unkernel.wasm");
+		if (!existsSync(metaFile) || !existsSync(base)) continue;
+		const meta = JSON.parse(await readFile(metaFile, "utf8")) as { id?: string; label?: string; status?: string; note?: string; defaultDistro?: string };
+		const files = await splitBase(base);
+		const ddir = path.join(dir, "distro");
+		let index: { distros?: { name: string; file: string; image?: string }[] } = {};
+		if (existsSync(path.join(ddir, "distros.json"))) index = JSON.parse(await readFile(path.join(ddir, "distros.json"), "utf8"));
+		const distros: CatalogDistro[] = [];
+		if (existsSync(ddir)) {
+			for (const f of (await readdir(ddir)).filter((f) => /\.(erofs|ext4)$/.test(f)).sort()) {
+				const st = await stat(path.join(ddir, f));
+				const name = f.replace(/\.(erofs|ext4)$/, "");
+				const e = index.distros?.find((d) => d.file === f || d.name === name);
+				const label = name === "alpine" ? "Alpine 3.24" : name === "debian" ? "Debian 13" : name;
+				distros.push({ name, label, url: `/kernels/${ent.name}/distro/${f}`, size: st.size, ...(e?.image ? { imageId: e.image } : {}) });
+			}
+		}
+		out.push({
+			id: meta.id ?? ent.name, label: meta.label ?? meta.id ?? ent.name, status: meta.status ?? "experimental",
+			note: meta.note ?? "", defaultDistro: meta.defaultDistro ?? distros[0]?.name ?? "none",
+			up: `/@fs${files.up}`, smp: files.smp ? `/@fs${files.smp}` : null, distros,
+		});
+	}
+	return out;
+}
+
+/** Dev server: /kernels/<id>/distro/<file> for the catalog's images (Range, ETag, isolation headers). */
+function serveKernels(req: IncomingMessage, res: ServerResponse, next: () => void): void {
+	const url = (req.url ?? "").split("?")[0]!;
+	if (!url.startsWith("/kernels/")) return next();
+	const m = /^\/kernels\/([A-Za-z0-9._-]+)\/distro\/([^/]+)$/.exec(url);
+	if (!m) return next();
+	let name = m[2]!;
+	try { name = decodeURIComponent(name); } catch { /* keep */ }
+	const dir = path.join(CATALOG_DIR, m[1]!, "distro");
+	const file = path.join(dir, name);
+	const safe = path.dirname(file) === dir && existsSync(file) ? file : null;
+	const r = distroReply(safe, name, req.method ?? "GET", (h) => {
+		const v = req.headers[h];
+		return Array.isArray(v) ? v.join(", ") : v;
+	}, `no distro image ${name} on this dev server`);
+	res.writeHead(r.status, r.headers);
+	if (typeof r.body === "string") return void res.end(r.body);
+	if (!r.body) return void res.end();
+	const stream = createReadStream(r.body.file, { start: r.body.start, end: r.body.end });
+	stream.on("error", () => res.destroy());
+	stream.pipe(res);
+}
 
 export interface KernelPluginOptions {
 	/** The virtual module's id (default "virtual:unkernel-kernel"). */
@@ -59,6 +122,7 @@ export function kernelPlugin(options: KernelPluginOptions = {}): Plugin {
 	return {
 		name: "unkernel:kernel",
 		configureServer(server) {
+			server.middlewares.use(serveKernels);
 			server.middlewares.use(serveDistros);
 			if (wantGl || wantVk) server.middlewares.use(serveGl);
 			// A new base bundle: split it again. A rebuilt image: the list is read again on the next page load.
@@ -127,12 +191,14 @@ export function kernelPlugin(options: KernelPluginOptions = {}): Plugin {
 			}
 			const images = dev ? await (devImages ??= rescanImages(s)) : buildImages || s.remote ? s.distros : [];
 			const distros = images.map(({ name, url, size, imageId }) => ({ name, url, size, ...(imageId ? { imageId } : {}) }));
+			const catalog = dev ? await loadDevCatalog() : [];
 			return [
 				`export const kernelUrl = ${up};`,
 				`export const kernelSmpUrl = ${smp};`,
 				`export const glUrl = ${gl};`,
 				`export const vkShaderUrl = ${vk};`,
 				`export const distros = ${JSON.stringify(distros)};`,
+				`export const kernelCatalog = ${JSON.stringify(catalog)};`,
 				`export const kernelFrom = ${JSON.stringify(s.why)};`,
 			].join("\n");
 		},
