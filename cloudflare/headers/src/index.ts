@@ -13,7 +13,7 @@
 //    edge cache; the browser cache (force-cache in the SDK) still keeps the
 //    ranges locally.
 
-const DISTRO = /^\/(?:distros\/|kernels\/[a-z0-9-]+\/distro\/)[a-z0-9]+-([0-9a-f]{16})\.(?:erofs|ext4)(?:\.v\d+)?(?:\.zip)?$/;
+const DISTRO = /^\/(?:distros\/|kernels\/[a-z0-9.-]+\/distro\/)[a-z0-9]+-([0-9a-f]{16})\.(?:erofs|ext4)(?:\.v\d+)?(?:\.zip)?$/;
 
 export default {
 	async fetch(request: Request): Promise<Response> {
