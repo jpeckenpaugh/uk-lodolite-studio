@@ -1,0 +1,473 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pooya Parsa <pooya@pi0.io>
+Date: Sun, 15 Nov 2026 10:16:08 +0000
+Subject: [PATCH] mm: add VMALLOC_FLAT, a vmalloc that returns direct-mapped
+ memory
+
+For an MMU architecture whose kernel runs only in a flat direct map (on
+wasm, virtual = physical = linear address): vmalloc() and friends hand
+out physically contiguous direct-mapped memory, as on NOMMU, while user
+space keeps real page tables. Mostly lifted from mm/nommu.c. vmap() of
+scattered pages is not supported.
+
+Adapted to 3.18: 4-argument vm_map_ram(), remap_vmalloc_range_partial()
+without pgoff, vread()/vwrite(), get_vm_area()/map_vm_area() stubs for
+ioremap and friends, and is_vmalloc_addr() in include/linux/mm.h.
+
+Signed-off-by: Pooya Parsa <pooya@pi0.io>
+---
+ include/linux/mm.h |   4 +
+ mm/Kconfig         |   7 +
+ mm/Makefile        |  10 +-
+ mm/vmalloc-flat.c  | 389 +++++++++++++++++++++++++++++++++++++++++++++
+ 4 files changed, 409 insertions(+), 1 deletion(-)
+ create mode 100644 mm/vmalloc-flat.c
+
+diff --git a/include/linux/mm.h b/include/linux/mm.h
+--- a/include/linux/mm.h
++++ b/include/linux/mm.h
+@@ -362,9 +362,13 @@ unsigned long vmalloc_to_pfn(const void *addr);
+ static inline int is_vmalloc_addr(const void *x)
+ {
+ #ifdef CONFIG_MMU
++#ifdef CONFIG_VMALLOC_FLAT
++	return 0;
++#else
+ 	unsigned long addr = (unsigned long)x;
+ 
+ 	return addr >= VMALLOC_START && addr < VMALLOC_END;
++#endif
+ #else
+ 	return 0;
+ #endif
+diff --git a/mm/Kconfig b/mm/Kconfig
+--- a/mm/Kconfig
++++ b/mm/Kconfig
+@@ -444,6 +444,13 @@ choice
+ 	  benefit.
+ endchoice
+ 
++#
++# MMU architectures that cannot remap kernel memory (no aliasing, e.g. wasm):
++# vmalloc() returns direct-mapped memory as on !MMU.
++#
++config VMALLOC_FLAT
++	bool
++
+ #
+ # UP and nommu archs use km based percpu allocator
+ #
+diff --git a/mm/Makefile b/mm/Makefile
+--- a/mm/Makefile
++++ b/mm/Makefile
+@@ -5,7 +5,15 @@
+ mmu-y			:= nommu.o
+ mmu-$(CONFIG_MMU)	:= fremap.o gup.o highmem.o memory.o mincore.o \
+ 			   mlock.o mmap.o mprotect.o mremap.o msync.o rmap.o \
+-			   vmalloc.o pagewalk.o pgtable-generic.o
++			   pagewalk.o pgtable-generic.o
++
++ifdef CONFIG_MMU
++ifdef CONFIG_VMALLOC_FLAT
++mmu-y			+= vmalloc-flat.o
++else
++mmu-y			+= vmalloc.o
++endif
++endif
+ 
+ ifdef CONFIG_CROSS_MEMORY_ATTACH
+ mmu-$(CONFIG_MMU)	+= process_vm_access.o
+diff --git a/mm/vmalloc-flat.c b/mm/vmalloc-flat.c
+new file mode 100644
+--- /dev/null
++++ b/mm/vmalloc-flat.c
+@@ -0,0 +1,389 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * vmalloc for MMU kernels that cannot remap kernel memory (wasm: the kernel
++ * runs in Wasm linear memory with no hardware MMU, so there is no way to
++ * alias pages into a separate virtual range).
++ *
++ * As on !MMU, vmalloc() hands out physically contiguous, directly mapped
++ * memory from the slab/page allocator and is_vmalloc_addr() is always false,
++ * so kvfree()/vfree() and friends all end up in kfree(). vmap() of
++ * non-contiguous pages is impossible and fails.
++ *
++ * Mostly lifted from mm/nommu.c.
++ */
++
++#include <linux/export.h>
++#include <linux/mm.h>
++#include <linux/sched.h>
++#include <linux/mman.h>
++#include <linux/highmem.h>
++#include <linux/slab.h>
++#include <linux/vmalloc.h>
++
++void vfree(const void *addr)
++{
++	kfree(addr);
++}
++EXPORT_SYMBOL(vfree);
++
++void *__vmalloc(unsigned long size, gfp_t gfp_mask, pgprot_t prot)
++{
++	/*
++	 *  You can't specify __GFP_HIGHMEM with kmalloc() since kmalloc()
++	 *  returns only a logical address.
++	 */
++	return kmalloc(size, (gfp_mask | __GFP_COMP) & ~__GFP_HIGHMEM);
++}
++EXPORT_SYMBOL(__vmalloc);
++
++void *__vmalloc_node_range(unsigned long size, unsigned long align,
++			unsigned long start, unsigned long end, gfp_t gfp_mask,
++			pgprot_t prot, int node, const void *caller)
++{
++	return __vmalloc(size, gfp_mask, prot);
++}
++
++void *vmalloc_user(unsigned long size)
++{
++	return __vmalloc(size, GFP_KERNEL | __GFP_HIGHMEM | __GFP_ZERO,
++			PAGE_KERNEL);
++}
++EXPORT_SYMBOL(vmalloc_user);
++
++struct page *vmalloc_to_page(const void *addr)
++{
++	return virt_to_page(addr);
++}
++EXPORT_SYMBOL(vmalloc_to_page);
++
++unsigned long vmalloc_to_pfn(const void *addr)
++{
++	return page_to_pfn(virt_to_page(addr));
++}
++EXPORT_SYMBOL(vmalloc_to_pfn);
++
++long vread(char *buf, char *addr, unsigned long count)
++{
++	/* Don't allow overflow */
++	if ((unsigned long) buf + count < count)
++		count = -(unsigned long) buf;
++
++	memcpy(buf, addr, count);
++	return count;
++}
++
++long vwrite(char *buf, char *addr, unsigned long count)
++{
++	/* Don't allow overflow */
++	if ((unsigned long) addr + count < count)
++		count = -(unsigned long) addr;
++
++	memcpy(addr, buf, count);
++	return count;
++}
++
++/*
++ *	vmalloc  -  allocate virtually contiguous memory
++ *
++ *	@size:		allocation size
++ *
++ *	Allocate enough pages to cover @size from the page level
++ *	allocator and map them into contiguous kernel virtual space.
++ *
++ *	For tight control over page level allocator and protection flags
++ *	use __vmalloc() instead.
++ */
++void *vmalloc(unsigned long size)
++{
++	return __vmalloc(size, GFP_KERNEL | __GFP_HIGHMEM, PAGE_KERNEL);
++}
++EXPORT_SYMBOL(vmalloc);
++
++/*
++ *	vzalloc - allocate virtually contiguous memory with zero fill
++ *
++ *	@size:		allocation size
++ *
++ *	Allocate enough pages to cover @size from the page level
++ *	allocator and map them into contiguous kernel virtual space.
++ *	The memory allocated is set to zero.
++ *
++ *	For tight control over page level allocator and protection flags
++ *	use __vmalloc() instead.
++ */
++void *vzalloc(unsigned long size)
++{
++	return __vmalloc(size, GFP_KERNEL | __GFP_HIGHMEM | __GFP_ZERO,
++			PAGE_KERNEL);
++}
++EXPORT_SYMBOL(vzalloc);
++
++/**
++ * vmalloc_node - allocate memory on a specific node
++ * @size:	allocation size
++ * @node:	numa node
++ *
++ * Allocate enough pages to cover @size from the page level
++ * allocator and map them into contiguous kernel virtual space.
++ *
++ * For tight control over page level allocator and protection flags
++ * use __vmalloc() instead.
++ */
++void *vmalloc_node(unsigned long size, int node)
++{
++	return vmalloc(size);
++}
++EXPORT_SYMBOL(vmalloc_node);
++
++/**
++ * vzalloc_node - allocate memory on a specific node with zero fill
++ * @size:	allocation size
++ * @node:	numa node
++ *
++ * Allocate enough pages to cover @size from the page level
++ * allocator and map them into contiguous kernel virtual space.
++ * The memory allocated is set to zero.
++ *
++ * For tight control over page level allocator and protection flags
++ * use __vmalloc() instead.
++ */
++void *vzalloc_node(unsigned long size, int node)
++{
++	return vzalloc(size);
++}
++EXPORT_SYMBOL(vzalloc_node);
++
++#ifndef PAGE_KERNEL_EXEC
++# define PAGE_KERNEL_EXEC PAGE_KERNEL
++#endif
++
++/**
++ *	vmalloc_exec  -  allocate virtually contiguous, executable memory
++ *	@size:		allocation size
++ *
++ *	Kernel-internal function to allocate enough pages to cover @size
++ *	the page level allocator and map them into contiguous and
++ *	executable kernel virtual space.
++ *
++ *	For tight control over page level allocator and protection flags
++ *	use __vmalloc() instead.
++ */
++
++void *vmalloc_exec(unsigned long size)
++{
++	return __vmalloc(size, GFP_KERNEL | __GFP_HIGHMEM, PAGE_KERNEL_EXEC);
++}
++
++/**
++ * vmalloc_32  -  allocate virtually contiguous memory (32bit addressable)
++ *	@size:		allocation size
++ *
++ *	Allocate enough 32bit PA addressable pages to cover @size from the
++ *	page level allocator and map them into contiguous kernel virtual space.
++ */
++void *vmalloc_32(unsigned long size)
++{
++	return __vmalloc(size, GFP_KERNEL, PAGE_KERNEL);
++}
++EXPORT_SYMBOL(vmalloc_32);
++
++/**
++ * vmalloc_32_user - allocate zeroed virtually contiguous 32bit memory
++ *	@size:		allocation size
++ *
++ * The resulting memory area is 32bit addressable and zeroed so it can be
++ * mapped to userspace without leaking data.
++ *
++ * VM_USERMAP is set on the corresponding VMA so that subsequent calls to
++ * remap_vmalloc_range() are permissible.
++ */
++void *vmalloc_32_user(unsigned long size)
++{
++	return vmalloc_user(size);
++}
++EXPORT_SYMBOL(vmalloc_32_user);
++
++static bool pages_contiguous(struct page **pages, unsigned int count)
++{
++	unsigned int i;
++
++	for (i = 1; i < count; i++)
++		if (page_to_pfn(pages[i]) != page_to_pfn(pages[0]) + i)
++			return false;
++	return true;
++}
++
++void *vmap(struct page **pages, unsigned int count, unsigned long flags,
++	   pgprot_t prot)
++{
++	if (count && pages_contiguous(pages, count))
++		return page_address(pages[0]);
++	WARN_ONCE(1, "vmap: cannot map %u non-contiguous pages\n", count);
++	return NULL;
++}
++EXPORT_SYMBOL(vmap);
++
++void vunmap(const void *addr)
++{
++}
++EXPORT_SYMBOL(vunmap);
++
++void *vm_map_ram(struct page **pages, unsigned int count, int node,
++		 pgprot_t prot)
++{
++	return vmap(pages, count, 0, prot);
++}
++EXPORT_SYMBOL(vm_map_ram);
++
++void vm_unmap_ram(const void *mem, unsigned int count)
++{
++}
++EXPORT_SYMBOL(vm_unmap_ram);
++
++void vm_unmap_aliases(void)
++{
++}
++EXPORT_SYMBOL_GPL(vm_unmap_aliases);
++
++void set_iounmap_nonlazy(void)
++{
++}
++
++struct vm_struct *get_vm_area(unsigned long size, unsigned long flags)
++{
++	return NULL;
++}
++
++struct vm_struct *get_vm_area_caller(unsigned long size, unsigned long flags,
++				     const void *caller)
++{
++	return NULL;
++}
++
++struct vm_struct *__get_vm_area(unsigned long size, unsigned long flags,
++				unsigned long start, unsigned long end)
++{
++	return NULL;
++}
++EXPORT_SYMBOL_GPL(__get_vm_area);
++
++struct vm_struct *__get_vm_area_caller(unsigned long size, unsigned long flags,
++				       unsigned long start, unsigned long end,
++				       const void *caller)
++{
++	return NULL;
++}
++
++struct vm_struct *remove_vm_area(const void *addr)
++{
++	return NULL;
++}
++
++struct vm_struct *find_vm_area(const void *addr)
++{
++	return NULL;
++}
++
++int map_vm_area(struct vm_struct *area, pgprot_t prot, struct page **pages)
++{
++	return -ENOMEM;
++}
++EXPORT_SYMBOL_GPL(map_vm_area);
++
++int map_kernel_range_noflush(unsigned long addr, unsigned long size,
++			     pgprot_t prot, struct page **pages)
++{
++	return size >> PAGE_SHIFT;
++}
++
++void unmap_kernel_range_noflush(unsigned long addr, unsigned long size)
++{
++}
++EXPORT_SYMBOL_GPL(unmap_kernel_range_noflush);
++
++void unmap_kernel_range(unsigned long addr, unsigned long size)
++{
++}
++EXPORT_SYMBOL_GPL(unmap_kernel_range);
++
++void free_vm_area(struct vm_struct *area)
++{
++	kfree(area);
++}
++EXPORT_SYMBOL_GPL(free_vm_area);
++
++struct vm_struct *alloc_vm_area(size_t size, pte_t **ptes)
++{
++	return NULL;
++}
++EXPORT_SYMBOL_GPL(alloc_vm_area);
++
++int remap_vmalloc_range_partial(struct vm_area_struct *vma, unsigned long uaddr,
++				void *kaddr, unsigned long size)
++{
++	int ret;
++
++	size = PAGE_ALIGN(size);
++	while (size) {
++		ret = vm_insert_page(vma, uaddr, virt_to_page(kaddr));
++		if (ret)
++			return ret;
++		uaddr += PAGE_SIZE;
++		kaddr += PAGE_SIZE;
++		size -= PAGE_SIZE;
++	}
++	vma->vm_flags |= VM_DONTEXPAND | VM_DONTDUMP;
++	return 0;
++}
++EXPORT_SYMBOL(remap_vmalloc_range_partial);
++
++int remap_vmalloc_range(struct vm_area_struct *vma, void *addr,
++			unsigned long pgoff)
++{
++	return remap_vmalloc_range_partial(vma, vma->vm_start,
++					   addr + (pgoff << PAGE_SHIFT),
++					   vma->vm_end - vma->vm_start);
++}
++EXPORT_SYMBOL(remap_vmalloc_range);
++
++void __init vmalloc_init(void)
++{
++}
++
++void __init vm_area_add_early(struct vm_struct *vm)
++{
++}
++
++void __init vm_area_register_early(struct vm_struct *vm, size_t align)
++{
++}
++
++int is_vmalloc_or_module_addr(const void *x)
++{
++	return 0;
++}
++
++void __weak vmalloc_sync_all(void)
++{
++}
++
++LIST_HEAD(vmap_area_list);
++
++#ifdef CONFIG_SMP
++struct vm_struct **pcpu_get_vm_areas(const unsigned long *offsets,
++				     const size_t *sizes, int nr_vms,
++				     size_t align)
++{
++	return NULL;
++}
++
++void pcpu_free_vm_areas(struct vm_struct **vms, int nr_vms)
++{
++}
++#endif
++
++void get_vmalloc_info(struct vmalloc_info *vmi)
++{
++	vmi->used = 0;
++	vmi->largest_chunk = 0;
++}
