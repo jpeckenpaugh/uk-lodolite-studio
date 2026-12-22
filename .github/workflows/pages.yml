@@ -57,7 +57,8 @@ jobs:
           curl -fsSL "$BASE/virgl.wasm"       -o vendor/build/gl-wasm/virgl.wasm
           curl -fsSL "$BASE/kwvk-naga.wasm"   -o vendor/build/vk/kwvk-naga.wasm
           # Multi-kernel chooser catalog: Linux 7.3.8 (upstream) + Linux 6.18.70
-          # (backport, from the fork's linux6-v0.1 release assets).
+          # (backport, from the fork's linux6-v0.1 release assets) + Linux
+          # 5.15.227 (experimental, from the fork's linux5-v0.1 release assets).
           mkdir -p vendor/kernels/linux-7.3/bundle vendor/kernels/linux-7.3/distro \
                    vendor/kernels/linux-6.18/bundle vendor/kernels/linux-6.18/distro
           cp /tmp/package/dist/unkernel.wasm vendor/kernels/linux-7.3/bundle/unkernel.wasm
@@ -73,6 +74,24 @@ jobs:
           cat > vendor/kernels/linux-6.18/meta.json <<'EOF'
           {"id":"linux-6.18","label":"Linux 6.18.70","status":"experimental","note":"Linux 6.18 LTS backport (local). Alpine 3.24, UP + SMP.","defaultDistro":"alpine"}
           EOF
+          # Linux 5.15.227 is experimental and its fork release may not be
+          # published yet: stage the entry only when all three assets
+          # download, otherwise omit it (the page build must still succeed).
+          BASE5=https://github.com/jpeckenpaugh/uk-lodolite-studio/releases/download/linux5-v0.1
+          TMP5=$(mktemp -d)
+          if curl -fsSL "$BASE5/unkernel-5.15.227.wasm" -o "$TMP5/unkernel.wasm" \
+             && curl -fsSL "$BASE5/alpine-5.15.227.erofs" -o "$TMP5/alpine.erofs" \
+             && curl -fsSL "$BASE5/distros-5.15.227.json" -o "$TMP5/distros.json"; then
+            mkdir -p vendor/kernels/linux-5.15/bundle vendor/kernels/linux-5.15/distro
+            cp "$TMP5/unkernel.wasm" vendor/kernels/linux-5.15/bundle/unkernel.wasm
+            cp "$TMP5/alpine.erofs" vendor/kernels/linux-5.15/distro/alpine.erofs
+            cp "$TMP5/distros.json" vendor/kernels/linux-5.15/distro/distros.json
+            printf '%s\n' '{"id":"linux-5.15","label":"Linux 5.15.227","status":"experimental","note":"Linux 5.15 LTS port (experimental). Alpine 3.24 or the base shell.","defaultDistro":"alpine"}' > vendor/kernels/linux-5.15/meta.json
+          else
+            rm -rf vendor/kernels/linux-5.15
+            echo "::warning::release linux5-v0.1 assets unavailable; the start menu omits Linux 5.15 until they are published"
+          fi
+          rm -rf "$TMP5"
 
       - name: Build static site
         env:
