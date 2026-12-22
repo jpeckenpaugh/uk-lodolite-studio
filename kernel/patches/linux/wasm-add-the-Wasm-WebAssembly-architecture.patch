@@ -173,113 +173,118 @@ load per kw_run().
 Co-developed-by: Joel Severin <joel.severin@icemanor.se>
 Signed-off-by: Pooya Parsa <pooya@pi0.io>
 ---
- arch/wasm/Kbuild                         |    1 +
- arch/wasm/Kconfig                        |  119 ++
- arch/wasm/Kconfig.debug                  |    1 +
- arch/wasm/Makefile                       |   64 ++
- arch/wasm/include/asm/Kbuild             |   11 +
- arch/wasm/include/asm/asm.h              |   44 +
- arch/wasm/include/asm/atomic.h           |   86 ++
- arch/wasm/include/asm/barrier.h          |   77 ++
- arch/wasm/include/asm/cache.h            |   12 +
- arch/wasm/include/asm/cacheflush.h       |   22 +
- arch/wasm/include/asm/cmpxchg.h          |  111 ++
- arch/wasm/include/asm/current.h          |   29 +
- arch/wasm/include/asm/delay.h            |   30 +
- arch/wasm/include/asm/elf.h              |   71 ++
- arch/wasm/include/asm/entry-common.h     |   39 +
- arch/wasm/include/asm/entry.h            |   24 +
- arch/wasm/include/asm/futex.h            |   70 ++
- arch/wasm/include/asm/hwcap.h            |   25 +
- arch/wasm/include/asm/io.h               |   23 +
- arch/wasm/include/asm/irq.h              |   62 ++
- arch/wasm/include/asm/irq_work.h         |   15 +
- arch/wasm/include/asm/irqflags.h         |   98 ++
- arch/wasm/include/asm/kw_emu.h           |  252 +++++
- arch/wasm/include/asm/kwcpu.h            |   23 +
- arch/wasm/include/asm/kwprof.h           |  106 ++
- arch/wasm/include/asm/linkage.h          |   15 +
- arch/wasm/include/asm/mmu.h              |   10 +
- arch/wasm/include/asm/mmu_context.h      |   33 +
- arch/wasm/include/asm/page.h             |   79 ++
- arch/wasm/include/asm/panic.h            |   15 +
- arch/wasm/include/asm/park.h             |   74 ++
- arch/wasm/include/asm/pgalloc.h          |   42 +
- arch/wasm/include/asm/pgtable.h          |  535 +++++++++
- arch/wasm/include/asm/processor.h        |   98 ++
- arch/wasm/include/asm/ptrace.h           |   72 ++
- arch/wasm/include/asm/random.h           |    8 +
- arch/wasm/include/asm/seccomp.h          |   17 +
- arch/wasm/include/asm/smp.h              |   73 ++
- arch/wasm/include/asm/spinlock.h         |   96 ++
- arch/wasm/include/asm/stacktrace.h       |   16 +
- arch/wasm/include/asm/string.h           |   30 +
- arch/wasm/include/asm/syscall.h          |   95 ++
- arch/wasm/include/asm/syscall_wrapper.h  |   55 +
- arch/wasm/include/asm/thread_info.h      |   51 +
- arch/wasm/include/asm/time.h             |   19 +
- arch/wasm/include/asm/tlbflush.h         |   30 +
- arch/wasm/include/asm/uaccess.h          |  108 ++
- arch/wasm/include/asm/unistd.h           |   13 +
- arch/wasm/include/asm/vmalloc.h          |    6 +
- arch/wasm/include/asm/wasi.h             |  143 +++
- arch/wasm/include/asm/wasm.h             |  134 +++
- arch/wasm/include/uapi/asm/Kbuild        |    2 +
- arch/wasm/include/uapi/asm/auxvec.h      |   26 +
- arch/wasm/include/uapi/asm/bitsperlong.h |   14 +
- arch/wasm/include/uapi/asm/byteorder.h   |   12 +
- arch/wasm/include/uapi/asm/fcntl.h       |   30 +
- arch/wasm/include/uapi/asm/hwcap.h       |  159 +++
- arch/wasm/include/uapi/asm/mman.h        |   19 +
- arch/wasm/include/uapi/asm/param.h       |   24 +
- arch/wasm/include/uapi/asm/posix_types.h |   11 +
- arch/wasm/include/uapi/asm/ptrace.h      |  337 ++++++
- arch/wasm/include/uapi/asm/setup.h       |    8 +
- arch/wasm/include/uapi/asm/sigcontext.h  |  358 ++++++
- arch/wasm/include/uapi/asm/signal.h      |   28 +
- arch/wasm/include/uapi/asm/statfs.h      |   24 +
- arch/wasm/include/uapi/asm/sve_context.h |   64 ++
- arch/wasm/include/uapi/asm/ucontext.h    |   33 +
- arch/wasm/include/uapi/asm/unistd.h      |   23 +
- arch/wasm/kernel/Makefile                |   31 +
- arch/wasm/kernel/Makefile.syscalls       |    6 +
- arch/wasm/kernel/asm-offsets.c           |   20 +
- arch/wasm/kernel/cpu.c                   |  199 ++++
- arch/wasm/kernel/entry.S                 |  174 +++
- arch/wasm/kernel/head.S                  |   45 +
- arch/wasm/kernel/irq.c                   |  387 +++++++
- arch/wasm/kernel/irqflags.c              |   10 +
- arch/wasm/kernel/kwemu_stub.c            |   51 +
- arch/wasm/kernel/park.c                  | 1278 ++++++++++++++++++++++
- arch/wasm/kernel/process.c               |  529 +++++++++
- arch/wasm/kernel/prof.c                  |  314 ++++++
- arch/wasm/kernel/ptrace.c                |  264 +++++
- arch/wasm/kernel/random.c                |   19 +
- arch/wasm/kernel/reboot.c                |   46 +
- arch/wasm/kernel/setup.c                 |   70 ++
- arch/wasm/kernel/signal.c                |  324 ++++++
- arch/wasm/kernel/smp.c                   |  314 ++++++
- arch/wasm/kernel/sync.c                  |   75 ++
- arch/wasm/kernel/sys.c                   |   27 +
- arch/wasm/kernel/syscall_table.c         |   24 +
- arch/wasm/kernel/time.c                  |  126 +++
- arch/wasm/kernel/traps.c                 |  253 +++++
- arch/wasm/kernel/vmlinux.lds.S           |  121 ++
- arch/wasm/kernel/wait.c                  |  270 +++++
- arch/wasm/kernel/wasi.c                  |  382 +++++++
- arch/wasm/lib/Makefile                   |    4 +
- arch/wasm/lib/delay.c                    |   20 +
- arch/wasm/lib/multi3.c                   |   25 +
- arch/wasm/mm/Makefile                    |    6 +
- arch/wasm/mm/fault.c                     |  367 +++++++
- arch/wasm/mm/init.c                      |   54 +
- arch/wasm/mm/sigpage.c                   |   63 ++
- arch/wasm/mm/tlb.c                       |  397 +++++++
- drivers/tty/hvc/Kconfig                  |   18 +
- drivers/tty/hvc/Makefile                 |    1 +
- drivers/tty/hvc/hvc_wasm.c               |  183 ++++
- scripts/Makefile.clang                   |    1 +
- 106 files changed, 10952 insertions(+)
+ arch/wasm/Kbuild                          |    1 +
+ arch/wasm/Kconfig                         |  125 ++
+ arch/wasm/Kconfig.debug                   |    1 +
+ arch/wasm/Makefile                        |   64 ++
+ arch/wasm/include/asm/Kbuild              |   11 +
+ arch/wasm/include/asm/asm.h               |   44 +
+ arch/wasm/include/asm/atomic.h            |   86 ++
+ arch/wasm/include/asm/barrier.h           |   77 ++
+ arch/wasm/include/asm/cache.h             |   12 +
+ arch/wasm/include/asm/cacheflush.h        |   22 +
+ arch/wasm/include/asm/clocksource.h       |    7 +
+ arch/wasm/include/asm/cmpxchg.h           |  111 ++
+ arch/wasm/include/asm/current.h           |   29 +
+ arch/wasm/include/asm/delay.h             |   30 +
+ arch/wasm/include/asm/elf.h               |   71 ++
+ arch/wasm/include/asm/entry-common.h      |   39 +
+ arch/wasm/include/asm/entry.h             |   24 +
+ arch/wasm/include/asm/futex.h             |   70 ++
+ arch/wasm/include/asm/hwcap.h             |   25 +
+ arch/wasm/include/asm/io.h                |   23 +
+ arch/wasm/include/asm/irq.h               |   62 +
+ arch/wasm/include/asm/irq_work.h          |   15 +
+ arch/wasm/include/asm/irqflags.h          |   98 ++
+ arch/wasm/include/asm/kw_emu.h            |  252 ++++
+ arch/wasm/include/asm/kwcpu.h             |   23 +
+ arch/wasm/include/asm/kwprof.h            |  106 ++
+ arch/wasm/include/asm/linkage.h           |   15 +
+ arch/wasm/include/asm/mmu.h               |   10 +
+ arch/wasm/include/asm/mmu_context.h       |   33 +
+ arch/wasm/include/asm/page.h              |   79 ++
+ arch/wasm/include/asm/panic.h             |   15 +
+ arch/wasm/include/asm/park.h              |   74 ++
+ arch/wasm/include/asm/pgalloc.h           |   42 +
+ arch/wasm/include/asm/pgtable.h           |  535 +++++++++
+ arch/wasm/include/asm/processor.h         |   98 ++
+ arch/wasm/include/asm/ptrace.h            |   72 ++
+ arch/wasm/include/asm/random.h            |    8 +
+ arch/wasm/include/asm/seccomp.h           |   17 +
+ arch/wasm/include/asm/smp.h               |   73 ++
+ arch/wasm/include/asm/spinlock.h          |   96 ++
+ arch/wasm/include/asm/stacktrace.h        |   16 +
+ arch/wasm/include/asm/string.h            |   30 +
+ arch/wasm/include/asm/syscall.h           |   95 ++
+ arch/wasm/include/asm/syscall_wrapper.h   |   55 +
+ arch/wasm/include/asm/thread_info.h       |   51 +
+ arch/wasm/include/asm/time.h              |   19 +
+ arch/wasm/include/asm/tlbflush.h          |   30 +
+ arch/wasm/include/asm/uaccess.h           |  108 ++
+ arch/wasm/include/asm/unistd.h            |   13 +
+ arch/wasm/include/asm/vdso/clocksource.h  |   13 +
+ arch/wasm/include/asm/vdso/gettimeofday.h |   12 +
+ arch/wasm/include/asm/vdso/processor.h    |   11 +
+ arch/wasm/include/asm/vdso/vsyscall.h     |   14 +
+ arch/wasm/include/asm/vmalloc.h           |    6 +
+ arch/wasm/include/asm/wasi.h              |  143 +++
+ arch/wasm/include/asm/wasm.h              |  134 +++
+ arch/wasm/include/uapi/asm/Kbuild         |    2 +
+ arch/wasm/include/uapi/asm/auxvec.h       |   26 +
+ arch/wasm/include/uapi/asm/bitsperlong.h  |   14 +
+ arch/wasm/include/uapi/asm/byteorder.h    |   12 +
+ arch/wasm/include/uapi/asm/fcntl.h        |   30 +
+ arch/wasm/include/uapi/asm/hwcap.h        |  159 +++
+ arch/wasm/include/uapi/asm/mman.h         |   19 +
+ arch/wasm/include/uapi/asm/param.h        |   24 +
+ arch/wasm/include/uapi/asm/posix_types.h  |   11 +
+ arch/wasm/include/uapi/asm/ptrace.h       |  337 ++++++
+ arch/wasm/include/uapi/asm/setup.h        |    8 +
+ arch/wasm/include/uapi/asm/sigcontext.h   |  358 ++++++
+ arch/wasm/include/uapi/asm/signal.h       |   28 +
+ arch/wasm/include/uapi/asm/statfs.h       |   24 +
+ arch/wasm/include/uapi/asm/sve_context.h  |   64 ++
+ arch/wasm/include/uapi/asm/ucontext.h     |   33 +
+ arch/wasm/include/uapi/asm/unistd.h       |   23 +
+ arch/wasm/kernel/Makefile                 |   31 +
+ arch/wasm/kernel/Makefile.syscalls        |    6 +
+ arch/wasm/kernel/asm-offsets.c            |   20 +
+ arch/wasm/kernel/cpu.c                    |  199 ++++
+ arch/wasm/kernel/entry.S                  |  174 +++
+ arch/wasm/kernel/head.S                   |   45 +
+ arch/wasm/kernel/irq.c                    |  387 +++++++
+ arch/wasm/kernel/irqflags.c               |   10 +
+ arch/wasm/kernel/kwemu_stub.c             |   51 +
+ arch/wasm/kernel/park.c                   | 1278 +++++++++++++++++++++
+ arch/wasm/kernel/process.c                |  529 +++++++++
+ arch/wasm/kernel/prof.c                   |  314 +++++
+ arch/wasm/kernel/ptrace.c                 |  264 +++++
+ arch/wasm/kernel/random.c                 |   19 +
+ arch/wasm/kernel/reboot.c                 |   46 +
+ arch/wasm/kernel/setup.c                  |   70 ++
+ arch/wasm/kernel/signal.c                 |  324 ++++++
+ arch/wasm/kernel/smp.c                    |  314 +++++
+ arch/wasm/kernel/sync.c                   |   75 ++
+ arch/wasm/kernel/sys.c                    |   27 +
+ arch/wasm/kernel/syscall_table.c          |   24 +
+ arch/wasm/kernel/time.c                   |  126 ++
+ arch/wasm/kernel/traps.c                  |  253 ++++
+ arch/wasm/kernel/vmlinux.lds.S            |  121 ++
+ arch/wasm/kernel/wait.c                   |  270 +++++
+ arch/wasm/kernel/wasi.c                   |  382 ++++++
+ arch/wasm/lib/Makefile                    |    4 +
+ arch/wasm/lib/delay.c                     |   20 +
+ arch/wasm/lib/multi3.c                    |   25 +
+ arch/wasm/mm/Makefile                     |    6 +
+ arch/wasm/mm/fault.c                      |  367 ++++++
+ arch/wasm/mm/init.c                       |   54 +
+ arch/wasm/mm/sigpage.c                    |   63 +
+ arch/wasm/mm/tlb.c                        |  397 +++++++
+ drivers/tty/hvc/Kconfig                   |   18 +
+ drivers/tty/hvc/Makefile                  |    1 +
+ drivers/tty/hvc/hvc_wasm.c                |  183 +++
+ scripts/Makefile.clang                    |    1 +
+ 111 files changed, 11015 insertions(+)
  create mode 100644 arch/wasm/Kbuild
  create mode 100644 arch/wasm/Kconfig
  create mode 100644 arch/wasm/Kconfig.debug
@@ -290,6 +295,7 @@ Signed-off-by: Pooya Parsa <pooya@pi0.io>
  create mode 100644 arch/wasm/include/asm/barrier.h
  create mode 100644 arch/wasm/include/asm/cache.h
  create mode 100644 arch/wasm/include/asm/cacheflush.h
+ create mode 100644 arch/wasm/include/asm/clocksource.h
  create mode 100644 arch/wasm/include/asm/cmpxchg.h
  create mode 100644 arch/wasm/include/asm/current.h
  create mode 100644 arch/wasm/include/asm/delay.h
@@ -328,6 +334,10 @@ Signed-off-by: Pooya Parsa <pooya@pi0.io>
  create mode 100644 arch/wasm/include/asm/tlbflush.h
  create mode 100644 arch/wasm/include/asm/uaccess.h
  create mode 100644 arch/wasm/include/asm/unistd.h
+ create mode 100644 arch/wasm/include/asm/vdso/clocksource.h
+ create mode 100644 arch/wasm/include/asm/vdso/gettimeofday.h
+ create mode 100644 arch/wasm/include/asm/vdso/processor.h
+ create mode 100644 arch/wasm/include/asm/vdso/vsyscall.h
  create mode 100644 arch/wasm/include/asm/vmalloc.h
  create mode 100644 arch/wasm/include/asm/wasi.h
  create mode 100644 arch/wasm/include/asm/wasm.h
@@ -394,7 +404,7 @@ diff --git a/arch/wasm/Kconfig b/arch/wasm/Kconfig
 new file mode 100644
 --- /dev/null
 +++ b/arch/wasm/Kconfig
-@@ -0,0 +1,119 @@
+@@ -0,0 +1,125 @@
 +# SPDX-License-Identifier: GPL-2.0-only
 +
 +menu "Wasm-specific options"
@@ -429,6 +439,12 @@ new file mode 100644
 +	select GENERIC_IRQ_SHOW
 +	select GENERIC_CLOCKEVENTS
 +	select GENERIC_SCHED_CLOCK
++	# 6.18 CONFIG_TIME_NS depends on GENERIC_GETTIMEOFDAY (the generic
++	# time namespace data page code in lib/vdso/datastore.o); no vDSO is
++	# exposed to user space, see asm/vdso/clocksource.h.
++	select HAVE_GENERIC_VDSO
++	select GENERIC_GETTIMEOFDAY
++	select GENERIC_TIME_VSYSCALL
 +	select HAVE_SYSCALL_TRACEPOINTS
 +	select ARCH_HAVE_PANIC_NOTIFY
 +	select ARCH_USE_BUILTIN_BSWAP
@@ -871,6 +887,18 @@ new file mode 100644
 +#include <asm-generic/cacheflush.h>
 +
 +#endif /* _ASM_WASM_CACHEFLUSH_H */
+diff --git a/arch/wasm/include/asm/clocksource.h b/arch/wasm/include/asm/clocksource.h
+new file mode 100644
+--- /dev/null
++++ b/arch/wasm/include/asm/clocksource.h
+@@ -0,0 +1,7 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef _ASM_WASM_CLOCKSOURCE_H
++#define _ASM_WASM_CLOCKSOURCE_H
++
++#include <asm/vdso/clocksource.h>
++
++#endif /* _ASM_WASM_CLOCKSOURCE_H */
 diff --git a/arch/wasm/include/asm/cmpxchg.h b/arch/wasm/include/asm/cmpxchg.h
 new file mode 100644
 --- /dev/null
@@ -3623,6 +3651,76 @@ new file mode 100644
 +#define NR_syscalls (__NR_syscalls)
 +
 +#endif /* _ASM_WASM_UNISTD_H */
+diff --git a/arch/wasm/include/asm/vdso/clocksource.h b/arch/wasm/include/asm/vdso/clocksource.h
+new file mode 100644
+--- /dev/null
++++ b/arch/wasm/include/asm/vdso/clocksource.h
+@@ -0,0 +1,13 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef __ASM_WASM_VDSO_CLOCKSOURCE_H
++#define __ASM_WASM_VDSO_CLOCKSOURCE_H
++
++/*
++ * wasm has no user-space vDSO; only the generic time namespace data page
++ * machinery is built (CONFIG_TIME_NS depends on GENERIC_GETTIMEOFDAY).
++ * No clocksource advertises a vDSO clock mode: VDSO_CLOCKMODE_NONE is the
++ * only mode used by the kernel.
++ */
++#define VDSO_ARCH_CLOCKMODES	VDSO_CLOCKMODE_WASM
++
++#endif /* __ASM_WASM_VDSO_CLOCKSOURCE_H */
+diff --git a/arch/wasm/include/asm/vdso/gettimeofday.h b/arch/wasm/include/asm/vdso/gettimeofday.h
+new file mode 100644
+--- /dev/null
++++ b/arch/wasm/include/asm/vdso/gettimeofday.h
+@@ -0,0 +1,12 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef __ASM_WASM_VDSO_GETTIMEOFDAY_H
++#define __ASM_WASM_VDSO_GETTIMEOFDAY_H
++
++/*
++ * wasm has no user-space vDSO (clock_gettime and gettimeofday are real
++ * syscalls), so no vDSO gettimeofday implementation is built. Only the
++ * kernel-side generic datapage headers (for CONFIG_TIME_NS) include this;
++ * none of the vDSO fallback helpers are referenced.
++ */
++
++#endif /* __ASM_WASM_VDSO_GETTIMEOFDAY_H */
+diff --git a/arch/wasm/include/asm/vdso/processor.h b/arch/wasm/include/asm/vdso/processor.h
+new file mode 100644
+--- /dev/null
++++ b/arch/wasm/include/asm/vdso/processor.h
+@@ -0,0 +1,11 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef __ASM_WASM_VDSO_PROCESSOR_H
++#define __ASM_WASM_VDSO_PROCESSOR_H
++
++#ifndef __ASSEMBLY__
++
++#include <asm/processor.h>
++
++#endif /* __ASSEMBLY__ */
++
++#endif /* __ASM_WASM_VDSO_PROCESSOR_H */
+diff --git a/arch/wasm/include/asm/vdso/vsyscall.h b/arch/wasm/include/asm/vdso/vsyscall.h
+new file mode 100644
+--- /dev/null
++++ b/arch/wasm/include/asm/vdso/vsyscall.h
+@@ -0,0 +1,14 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef __ASM_WASM_VDSO_VSYSCALL_H
++#define __ASM_WASM_VDSO_VSYSCALL_H
++
++#ifndef __ASSEMBLY__
++
++#include <vdso/datapage.h>
++
++/* The asm-generic header needs to be included after the definitions above. */
++#include <asm-generic/vdso/vsyscall.h>
++
++#endif /* !__ASSEMBLY__ */
++
++#endif /* __ASM_WASM_VDSO_VSYSCALL_H */
 diff --git a/arch/wasm/include/asm/vmalloc.h b/arch/wasm/include/asm/vmalloc.h
 new file mode 100644
 --- /dev/null
