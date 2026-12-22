@@ -71,3 +71,5 @@ wasm-adapt-SMP-park-code-to-5.15-APIs.patch
 wasm-provide-5.15-smp_prepare_boot_cpu-and-smp_send_.patch
 wasm-read-5.15-task_struct-cpu-for-smp_processor_id.patch
 wasm-keep-noreturn-callers-quiet-after-cpu_startup_e.patch
+wasm-adapt-kwvsock-transport-to-5.15-and-enable-CONF.patch
+wasm-adapt-kwvirtio-transport-to-5.15-and-enable-CON.patch
