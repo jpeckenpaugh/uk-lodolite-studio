@@ -41,8 +41,8 @@ another CPU's packets wait in the tx queue.
 ---
  net/vmw_vsock/Kconfig   |  13 ++
  net/vmw_vsock/Makefile  |   1 +
- net/vmw_vsock/kwvsock.c | 359 ++++++++++++++++++++++++++++++++++++++++
- 3 files changed, 373 insertions(+)
+ net/vmw_vsock/kwvsock.c | 358 ++++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 372 insertions(+)
  create mode 100644 net/vmw_vsock/kwvsock.c
 
 diff --git a/net/vmw_vsock/Kconfig b/net/vmw_vsock/Kconfig
@@ -83,7 +83,7 @@ diff --git a/net/vmw_vsock/kwvsock.c b/net/vmw_vsock/kwvsock.c
 new file mode 100644
 --- /dev/null
 +++ b/net/vmw_vsock/kwvsock.c
-@@ -0,0 +1,359 @@
+@@ -0,0 +1,358 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * kwvsock: an AF_VSOCK transport to the JavaScript host (unkernel).
@@ -237,7 +237,7 @@ new file mode 100644
 +	}
 +}
 +
-+static int kwvsock_send_pkt(struct sk_buff *skb, struct net *net)
++static int kwvsock_send_pkt(struct sk_buff *skb)
 +{
 +	int len = skb->len;
 +
@@ -266,12 +266,12 @@ new file mode 100644
 +	return 0;
 +}
 +
-+static bool kwvsock_stream_allow(struct vsock_sock *vsk, u32 cid, u32 port)
++static bool kwvsock_stream_allow(u32 cid, u32 port)
 +{
-+	return vsock_net_mode_global(vsk);
++	return true;
 +}
 +
-+static bool kwvsock_seqpacket_allow(struct vsock_sock *vsk, u32 remote_cid)
++static bool kwvsock_seqpacket_allow(u32 remote_cid)
 +{
 +	return false;	/* the host does not do SEQPACKET (VIRTIO_VSOCK_F_SEQPACKET) */
 +}
@@ -363,8 +363,7 @@ new file mode 100644
 +		if (payload)
 +			virtio_vsock_skb_put(skb, payload);
 +		virtio_transport_deliver_tap_pkt(skb);
-+		/* NULL: global mode, as virtio-vsock (no local-mode namespaces). */
-+		virtio_transport_recv_pkt(&kwvsock_transport, skb, NULL);
++		virtio_transport_recv_pkt(&kwvsock_transport, skb);
 +	}
 +	/* More may be queued: let other work run first. */
 +	mod_delayed_work_on(KWVSOCK_CPU, system_percpu_wq, &kwvsock.rx_work, 0);
