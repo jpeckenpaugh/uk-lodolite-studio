@@ -7,7 +7,8 @@ Subject: [PATCH] wasm: core kernel, mm, fs and build fixes for Linux 3.18
  Kbuild                                |   4 +-
  block/blk-mq.c                        |  16 ++
  fs/drop_caches.c                      |  30 +-
- fs/ext4/super.c                       |   4 +
+ fs/ext4/ext4.h                        |   7 +-
+ fs/ext4/super.c                       |  15 +-
  fs/jbd2/journal.c                     |  25 +-
  fs/proc/array.c                       |   4 +-
  include/asm-generic/panic.h           |  12 +
@@ -70,7 +71,7 @@ Subject: [PATCH] wasm: core kernel, mm, fs and build fixes for Linux 3.18
  scripts/mod/Makefile                  |   4 +-
  scripts/mod/mk_elfconfig.c            |   9 +-
  usr/initramfs_data.S                  |  13 +
- 66 files changed, 1448 insertions(+), 110 deletions(-)
+ 67 files changed, 1461 insertions(+), 115 deletions(-)
  create mode 100644 include/asm-generic/panic.h
  create mode 100644 include/asm-generic/seccomp.h
  create mode 100644 include/asm-generic/thread_info_tif.h
@@ -189,6 +190,37 @@ diff --git a/fs/drop_caches.c b/fs/drop_caches.c
  		if (!stfu) {
  			pr_info("%s (%d): drop_caches: %d\n",
  				current->comm, task_pid_nr(current),
+diff --git a/fs/ext4/ext4.h b/fs/ext4/ext4.h
+--- a/fs/ext4/ext4.h
++++ b/fs/ext4/ext4.h
+@@ -1185,7 +1185,9 @@ struct ext4_super_block {
+ 	__le32	s_grp_quota_inum;	/* inode for tracking group quota */
+ 	__le32	s_overhead_clusters;	/* overhead blocks/clusters in fs */
+ 	__le32	s_backup_bgs[2];	/* groups with sparse_super2 SBs */
+-	__le32	s_reserved[106];	/* Padding to the end of the block */
++	__le32	s_reserved[7];		/* Padding before s_checksum_seed */
++	__le32	s_checksum_seed;	/* crc32c(uuid) if csum_seed set */
++	__le32	s_reserved2[98];	/* Padding to the end of the block */
+ 	__le32	s_checksum;		/* crc32c(superblock) */
+ };
+ 
+@@ -1557,7 +1559,7 @@ static inline void ext4_clear_state_flags(struct ext4_inode_info *ei)
+ #define EXT4_FEATURE_INCOMPAT_FLEX_BG		0x0200
+ #define EXT4_FEATURE_INCOMPAT_EA_INODE		0x0400 /* EA in inode */
+ #define EXT4_FEATURE_INCOMPAT_DIRDATA		0x1000 /* data in dirent */
+-#define EXT4_FEATURE_INCOMPAT_BG_USE_META_CSUM	0x2000 /* use crc32c for bg */
++#define EXT4_FEATURE_INCOMPAT_CSUM_SEED	0x2000 /* metadata_csum seed in sb */
+ #define EXT4_FEATURE_INCOMPAT_LARGEDIR		0x4000 /* >2GB or 3-lvl htree */
+ #define EXT4_FEATURE_INCOMPAT_INLINE_DATA	0x8000 /* data in inode */
+ 
+@@ -1584,6 +1586,7 @@ static inline void ext4_clear_state_flags(struct ext4_inode_info *ei)
+ 					 EXT4_FEATURE_INCOMPAT_64BIT| \
+ 					 EXT4_FEATURE_INCOMPAT_FLEX_BG| \
+ 					 EXT4_FEATURE_INCOMPAT_MMP |	\
++					 EXT4_FEATURE_INCOMPAT_CSUM_SEED |	\
+ 					 EXT4_FEATURE_INCOMPAT_INLINE_DATA)
+ #define EXT4_FEATURE_RO_COMPAT_SUPP	(EXT4_FEATURE_RO_COMPAT_SPARSE_SUPER| \
+ 					 EXT4_FEATURE_RO_COMPAT_LARGE_FILE| \
 diff --git a/fs/ext4/super.c b/fs/ext4/super.c
 --- a/fs/ext4/super.c
 +++ b/fs/ext4/super.c
@@ -210,6 +242,24 @@ diff --git a/fs/ext4/super.c b/fs/ext4/super.c
  		next_wakeup = MAX_JIFFY_OFFSET;
  
  		mutex_lock(&eli->li_list_mtx);
+@@ -3594,9 +3598,14 @@ static int ext4_fill_super(struct super_block *sb, void *data, int silent)
+ 	}
+ 
+ 	/* Precompute checksum seed for all metadata */
+-	if (ext4_has_metadata_csum(sb))
+-		sbi->s_csum_seed = ext4_chksum(sbi, ~0, es->s_uuid,
+-					       sizeof(es->s_uuid));
++	if (ext4_has_metadata_csum(sb)) {
++		if (EXT4_HAS_INCOMPAT_FEATURE(sb,
++					      EXT4_FEATURE_INCOMPAT_CSUM_SEED))
++			sbi->s_csum_seed = le32_to_cpu(es->s_checksum_seed);
++		else
++			sbi->s_csum_seed = ext4_chksum(sbi, ~0, es->s_uuid,
++						       sizeof(es->s_uuid));
++	}
+ 
+ 	/* Set defaults before we parse the mount options */
+ 	def_mount_opts = le32_to_cpu(es->s_default_mount_opts);
 diff --git a/fs/jbd2/journal.c b/fs/jbd2/journal.c
 --- a/fs/jbd2/journal.c
 +++ b/fs/jbd2/journal.c
