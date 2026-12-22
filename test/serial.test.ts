@@ -270,13 +270,16 @@ describe("kwserial", { skip: noDriver }, () => {
 		// Without the serial option the host has no port at all: only the kernel's restore notifier hangs it up.
 		const vm2 = await createKernel({ kernel: testKernel, restore: snap, mounts, log: () => {} });
 		try {
+			// The woken park() creates the file before it writes the result, so
+			// a cat can see it empty and exit 0; wait for the content.
+			const want = "read 0 -\nwrite -1 I/O error\n";
 			let r;
 			for (let i = 0; i < 100; i++) {
 				r = await vm2.exec("cat", ["/tmp/park.out"]);
-				if (r.exitCode === 0) break;
+				if (r.exitCode === 0 && r.stdout === want) break;
 				await sleep(100);
 			}
-			assert.equal(r!.stdout, "read 0 -\nwrite -1 I/O error\n");
+			assert.equal(r!.stdout, want);
 			assert.equal(await trouble(vm2), "");
 		} finally {
 			vm2.stop();
