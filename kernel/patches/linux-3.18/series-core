@@ -1,0 +1,12 @@
+# Core patches (Linux 3.18.140), in application order.
+# Adapted from kernel/patches/linux/series patches 13-22.
+kthread-add-park-points-for-architectures-that-canno.patch
+signal-let-a-task-in-the-cgroup-freezer-s-trap-leave.patch
+random-let-arch-wasm-reseed-when-it-resumes-a-snapsh.patch
+sched-let-an-arch-hold-tasks-on-their-CPU-except-whe.patch
+# 17 cgroup-cpuset: not needed, 3.18 already uses &current->cpus_allowed
+kthread-workqueue-restart-points-for-ARCH_TASKS_STAY.patch
+smp-let-an-arch-wait-for-a-csd-and-wake-its-waiter.patch
+sched-let-an-arch-poll-its-pending-interrupts-in-con.patch
+sched-fair-kw_fork_local-keep-a-fork-child-on-its-pa.patch
+# 22 sched/deadline late CPU: not applicable, 3.18 has no dl_server/fair_server
