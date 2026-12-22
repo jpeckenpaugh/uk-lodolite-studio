@@ -7164,31 +7164,43 @@ index 00000000..204f58ff
 +	struct sk_buff *skb;
 +	struct iovec *cur_iov = iov;
 +	size_t cur_off = 0, copied = 0;
-+	bool peek = flags & MSG_PEEK;
-+	u32 skb_off = 0;
 +
 +	if (!p)
 +		return -ENOMEM;
-+	skb = skb_peek(&p->rxq);
-+	while (skb && copied < len) {
-+		size_t n = min_t(size_t, skb->len - skb_off, len - copied);
++	if (flags & MSG_PEEK) {
++		size_t off = 0;
++
++		skb_queue_walk(&p->rxq, skb) {
++			size_t n = min_t(size_t, skb->len - off, len - copied);
++
++			if (!n)
++				break;
++			kwvsock_iov_copy_to(&cur_iov, &cur_off,
++					    skb->data + off, n);
++			copied += n;
++			off += n;
++			if (off == skb->len)
++				off = 0;
++			if (copied == len)
++				break;
++		}
++		return copied;
++	}
++	while (copied < len && (skb = skb_peek(&p->rxq)) != NULL) {
++		size_t n = min_t(size_t, skb->len, len - copied);
 +
 +		if (!n)
 +			break;
-+		kwvsock_iov_copy_to(&cur_iov, &cur_off,
-+				    skb->data + skb_off, n);
++		kwvsock_iov_copy_to(&cur_iov, &cur_off, skb->data, n);
 +		copied += n;
-+		skb_off += n;
-+		if (skb_off == skb->len) {
-+			if (!peek) {
-+				__skb_unlink(skb, &p->rxq);
-+				kfree_skb(skb);
-+			}
-+			skb = skb_peek(&p->rxq);
-+			skb_off = 0;
++		if (n == skb->len) {
++			__skb_unlink(skb, &p->rxq);
++			kfree_skb(skb);
++		} else {
++			skb_pull(skb, n);
 +		}
 +	}
-+	if (!peek && copied) {
++	if (copied) {
 +		p->fwd_cnt += copied;
 +		kwvsock_send_credit(vsk, KWVSOCK_OP_CREDIT_UPDATE);
 +	}
