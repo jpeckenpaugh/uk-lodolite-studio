@@ -65,14 +65,19 @@ jobs:
           cp vendor/build/distro/alpine.erofs vendor/build/distro/debian.erofs vendor/build/distro/distros.json vendor/kernels/linux-7.3/distro/
           [ ! -f vendor/build/distro/libreelec.erofs ] || cp vendor/build/distro/libreelec.erofs vendor/kernels/linux-7.3/distro/
           cat > vendor/kernels/linux-7.3/meta.json <<'EOF'
-          {"id":"linux-7.3","label":"Linux 7.3.8","status":"stable","note":"Upstream kernel. Debian 13, Alpine 3.24 or the base shell.","defaultDistro":"debian"}
+          {"id":"linux-7.3","label":"Linux 7.3.8","status":"stable","note":"Upstream kernel. Debian 13, Alpine 3.24, LibreELEC 12 (Kodi) or the base shell.","defaultDistro":"debian"}
           EOF
           BASE6=https://github.com/jpeckenpaugh/uk-lodolite-studio/releases/download/linux6-v0.1
           curl -fsSL "$BASE6/unkernel-6.18.70.wasm" -o vendor/kernels/linux-6.18/bundle/unkernel.wasm
           curl -fsSL "$BASE6/alpine-6.18.70.erofs" -o vendor/kernels/linux-6.18/distro/alpine.erofs
           curl -fsSL "$BASE6/distros-6.18.70.json" -o vendor/kernels/linux-6.18/distro/distros.json
+          # Debian and LibreELEC images are kernel-independent; offer them on
+          # 6.18 too when the release provides them (the 6.18 option stays
+          # Alpine-only until then).
+          [ ! -f vendor/build/distro/debian.erofs ] || cp vendor/build/distro/debian.erofs vendor/kernels/linux-6.18/distro/debian.erofs
+          [ ! -f vendor/build/distro/libreelec.erofs ] || cp vendor/build/distro/libreelec.erofs vendor/kernels/linux-6.18/distro/libreelec.erofs
           cat > vendor/kernels/linux-6.18/meta.json <<'EOF'
-          {"id":"linux-6.18","label":"Linux 6.18.70","status":"experimental","note":"Linux 6.18 LTS backport (local). Alpine 3.24, UP + SMP.","defaultDistro":"alpine"}
+          {"id":"linux-6.18","label":"Linux 6.18.70","status":"experimental","note":"Linux 6.18 LTS backport (local). Debian 13, Alpine 3.24, LibreELEC 12 (Kodi) or the base shell.","defaultDistro":"alpine"}
           EOF
           # Linux 5.15.227 is experimental and its fork release may not be
           # published yet: stage the entry only when all three assets
