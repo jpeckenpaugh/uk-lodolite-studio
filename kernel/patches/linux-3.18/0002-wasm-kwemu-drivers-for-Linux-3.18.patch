@@ -49,11 +49,11 @@ Subject: [PATCH] wasm: kwemu drivers for Linux 3.18
  net/netfilter/nf_conntrack_core.c |    2 +-
  net/vmw_vsock/Kconfig             |    7 +
  net/vmw_vsock/Makefile            |    1 +
- net/vmw_vsock/kwvsock.c           |  814 +++++++++++++++++++++++
+ net/vmw_vsock/kwvsock.c           |  823 +++++++++++++++++++++++
  sound/drivers/Kconfig             |    7 +
  sound/drivers/Makefile            |    1 +
  sound/drivers/kwsnd.c             |  573 ++++++++++++++++
- 49 files changed, 7686 insertions(+), 25 deletions(-)
+ 49 files changed, 7695 insertions(+), 25 deletions(-)
  create mode 100644 drivers/block/kwblk.c
  create mode 100644 drivers/bluetooth/kwbt.c
  create mode 100644 drivers/input/kwinput.c
@@ -6789,7 +6789,7 @@ diff --git a/net/vmw_vsock/kwvsock.c b/net/vmw_vsock/kwvsock.c
 new file mode 100644
 --- /dev/null
 +++ b/net/vmw_vsock/kwvsock.c
-@@ -0,0 +1,814 @@
+@@ -0,0 +1,823 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * kwvsock: an AF_VSOCK transport to the JavaScript host (unkernel).
@@ -6926,6 +6926,15 @@ new file mode 100644
 +		memcpy(skb_put(skb, len), data, len);
 +
 +	spin_lock_irqsave(&kwvsock_tx_lock, flags);
++#ifdef CONFIG_SMP
++	/* The host's vsock imports answer on CPU 0 alone. */
++	if (raw_smp_processor_id() != 0) {
++		skb_queue_tail(&kwvsock_txq, skb);
++		spin_unlock_irqrestore(&kwvsock_tx_lock, flags);
++		queue_work_on(0, system_wq, &kwvsock_tx_work);
++		return 0;
++	}
++#endif
 +	queued = !skb_queue_empty(&kwvsock_txq);
 +	if (!queued) {
 +		int ret = wasm_driver_vsock_send(h, len ? data : NULL, len);
@@ -7526,8 +7535,8 @@ new file mode 100644
 +		}
 +		skb = alloc_skb(len, GFP_KERNEL);
 +		if (!skb) {
-+			queue_delayed_work(system_wq, &kwvsock_rx_work,
-+					   msecs_to_jiffies(10));
++			queue_delayed_work_on(0, system_wq, &kwvsock_rx_work,
++					      msecs_to_jiffies(10));
 +			return;
 +		}
 +		wasm_driver_vsock_recv(skb_put(skb, len), len);
@@ -7536,14 +7545,14 @@ new file mode 100644
 +				   len - sizeof(*h));
 +		kfree_skb(skb);
 +	}
-+	mod_delayed_work(system_wq, &kwvsock_rx_work, 0);
++	mod_delayed_work_on(0, system_wq, &kwvsock_rx_work, 0);
 +}
 +
 +static irqreturn_t kwvsock_irq(int irq, void *dev_id)
 +{
-+	mod_delayed_work(system_wq, &kwvsock_rx_work, 0);
++	mod_delayed_work_on(0, system_wq, &kwvsock_rx_work, 0);
 +	if (!skb_queue_empty(&kwvsock_txq))
-+		queue_work(system_wq, &kwvsock_tx_work);
++		queue_work_on(0, system_wq, &kwvsock_tx_work);
 +	return IRQ_HANDLED;
 +}
 +

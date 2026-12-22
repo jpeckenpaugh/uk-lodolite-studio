@@ -94,7 +94,7 @@ Subject: [PATCH] wasm: arch/wasm port for Linux 3.18
  arch/wasm/kernel/dma.c                    |   77 ++
  arch/wasm/kernel/entry.S                  |  174 +++
  arch/wasm/kernel/head.S                   |   45 +
- arch/wasm/kernel/irq.c                    |  391 +++++++
+ arch/wasm/kernel/irq.c                    |  401 +++++++
  arch/wasm/kernel/irqflags.c               |   10 +
  arch/wasm/kernel/kwemu_stub.c             |   51 +
  arch/wasm/kernel/park.c                   | 1278 +++++++++++++++++++++
@@ -122,7 +122,7 @@ Subject: [PATCH] wasm: arch/wasm port for Linux 3.18
  arch/wasm/mm/init.c                       |   79 ++
  arch/wasm/mm/sigpage.c                    |   64 ++
  arch/wasm/mm/tlb.c                        |  397 +++++++
- 118 files changed, 11713 insertions(+)
+ 118 files changed, 11723 insertions(+)
  create mode 100644 arch/wasm/Kbuild
  create mode 100644 arch/wasm/Kconfig
  create mode 100644 arch/wasm/Kconfig.debug
@@ -6612,7 +6612,7 @@ diff --git a/arch/wasm/kernel/irq.c b/arch/wasm/kernel/irq.c
 new file mode 100644
 --- /dev/null
 +++ b/arch/wasm/kernel/irq.c
-@@ -0,0 +1,391 @@
+@@ -0,0 +1,401 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +/*
 + * Interrupts. There is no asynchronous delivery: pending "interrupts" (the
@@ -6771,17 +6771,26 @@ new file mode 100644
 +	return pending;
 +}
 +
-+/* Caller did irqentry_enter*(): we are "in the interrupt" with irqs off. */
++/*
++ * Caller did irqentry_enter*(): we are "in the interrupt" with irqs off.
++ * 3.18's irqentry_enter() already called irq_enter(), so only enter the
++ * hardirq context here when the caller did not (the user mode path, whose
++ * irqentry_enter_from_user_mode() is a no-op). Entering twice put the tick's
++ * idle accounting in the irq bucket (account_process_tick() compares
++ * hardirq_count() with HARDIRQ_OFFSET) and reported the CPUs 100% busy.
++ */
 +void wasm_poll_irqs(struct pt_regs *regs)
 +{
 +	struct pt_regs *old_regs;
 +	u32 pending = wasm_pending_irqs();
++	bool nested = in_irq();
 +	int irq;
 +
 +	if (!pending)
 +		return;
 +
-+	irq_enter_rcu();
++	if (!nested)
++		irq_enter_rcu();
 +	old_regs = set_irq_regs(regs);
 +#ifdef CONFIG_SMP
 +	if (pending & KW_IPI_MASK)
@@ -6796,7 +6805,8 @@ new file mode 100644
 +		if (pending & 1)
 +			generic_handle_irq(irq);
 +	set_irq_regs(old_regs);
-+	irq_exit_rcu();
++	if (!nested)
++		irq_exit_rcu();
 +}
 +
 +/* Let the host event loop breathe at least this often while the guest is busy. */
