@@ -1,0 +1,73 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pooya Parsa <pooya@pi0.io>
+Date: Mon, 16 Nov 2026 16:06:57 +0000
+Subject: [PATCH] kthread, workqueue: restart points for ARCH_TASKS_STAY_ON_CPU
+
+A new kthread first runs only to report that it exists, and is often
+bound to its CPU only afterwards: the per-CPU threads of a CPU that is
+not online yet run and park on the CPU that created them, and a
+per-CPU workqueue pool's first worker idles there until the CPU comes
+online and the workers are rebound. On an arch whose kthreads cannot
+leave the CPU they ran on, they would stay on the wrong CPU.
+
+At those sleeps nothing on the thread's stack is needed after the
+wakeup. Mark them with arch_kthread_restart_point(fn, arg) and
+arch_kthread_restart_cancel(): in between the arch may let the thread
+migrate and, when it is woken on another CPU, start it there on a
+fresh stack in kthread_exit(fn(arg)). kthread()'s part after the first
+wakeup becomes kthread_start(), which needs only current, and the park
+before the thread function and worker_thread()'s idle sleep get the
+same marks.
+
+A workqueue rescuer that must serve a per-CPU pool on another CPU
+cannot be moved while it runs (worker_attach_to_pool() would leave it
+where it is, and it would run that CPU's work items on its own). It
+leaves the request queued and calls arch_kthread_move(cpu, fn, arg),
+which moves it there and starts it again in kthread_exit(fn(arg)).
+
+Without ARCH_TASKS_STAY_ON_CPU the marks are empty.
+Adapted to Linux 3.18.140 (partial): add the include/linux/kthread.h declarations and empty inlines. The kthread and workqueue implementation is deferred with ARCH_TASKS_STAY_ON_CPU (SMP): 3.18 keeps struct kthread on the kthread stack with no heap kthread_exit(), and has no migrate_disable()/sched_stay_release().
+---
+ include/linux/kthread.h | 30 ++++++++++++++++++++++++++++++
+ 1 file changed, 30 insertions(+)
+
+diff --git a/include/linux/kthread.h b/include/linux/kthread.h
+--- a/include/linux/kthread.h
++++ b/include/linux/kthread.h
+@@ -4,6 +4,36 @@
+ #include <linux/err.h>
+ #include <linux/sched.h>
+ 
++#ifdef CONFIG_ARCH_TASKS_STAY_ON_CPU
++/*
++ * The kthread is about to sleep in schedule() holding no locks, with
++ * nothing on its stack that it needs after the wakeup: if it is woken on
++ * another CPU, the arch may start it there again on a fresh stack, in
++ * kthread_exit(@fn(@arg)), instead of returning from schedule(). Ends at
++ * arch_kthread_restart_cancel(), after schedule() returned.
++ */
++void arch_kthread_restart_point(int (*fn)(void *), void *arg);
++void arch_kthread_restart_cancel(void);
++/*
++ * The running kthread holds no locks and needs nothing on its stack: move
++ * it to @cpu (its affinity becomes that CPU) and start it again there in
++ * kthread_exit(@fn(@arg)). Returns only if it could not move.
++ */
++void arch_kthread_move(int cpu, int (*fn)(void *), void *arg);
++#else
++static inline void arch_kthread_restart_point(int (*fn)(void *), void *arg)
++{
++}
++
++static inline void arch_kthread_restart_cancel(void)
++{
++}
++
++static inline void arch_kthread_move(int cpu, int (*fn)(void *), void *arg)
++{
++}
++#endif
++
+ __printf(4, 5)
+ struct task_struct *kthread_create_on_node(int (*threadfn)(void *data),
+ 					   void *data,
