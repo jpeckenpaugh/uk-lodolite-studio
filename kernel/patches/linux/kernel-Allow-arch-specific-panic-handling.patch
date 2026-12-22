@@ -15,14 +15,14 @@ Wasm) if they can intercept panic() calls right when they happen.
 diff --git a/include/asm-generic/Kbuild b/include/asm-generic/Kbuild
 --- a/include/asm-generic/Kbuild
 +++ b/include/asm-generic/Kbuild
-@@ -42,6 +42,7 @@ mandatory-y += mmu_context.h
+@@ -41,6 +41,7 @@ mandatory-y += mmu_context.h
  mandatory-y += module.h
  mandatory-y += module.lds.h
  mandatory-y += msi.h
 +mandatory-y += panic.h
  mandatory-y += pci.h
  mandatory-y += percpu.h
- mandatory-y += percpu_types.h
+ mandatory-y += pgalloc.h
 diff --git a/include/asm-generic/panic.h b/include/asm-generic/panic.h
 new file mode 100644
 --- /dev/null
@@ -49,9 +49,9 @@ diff --git a/kernel/panic.c b/kernel/panic.c
  #include <trace/events/error_report.h>
 +#include <asm/panic.h>
  #include <asm/sections.h>
- #include <kunit/test-bug.h>
  
-@@ -721,6 +722,8 @@ void vpanic(const char *fmt, va_list args)
+ #define PANIC_TIMER_STEP 100
+@@ -559,6 +560,8 @@ void vpanic(const char *fmt, va_list args)
  		panic_console_replay)
  		console_flush_on_panic(CONSOLE_REPLAY_ALL);
  
