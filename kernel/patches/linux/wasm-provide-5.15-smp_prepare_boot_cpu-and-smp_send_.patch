@@ -1,0 +1,34 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: unkernel <unkernel@localhost>
+Date: Tue, 22 Dec 2026 06:46:03 -0500
+Subject: [PATCH] wasm: provide 5.15 smp_prepare_boot_cpu and
+ smp_send_reschedule
+
+---
+ arch/wasm/kernel/smp.c | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/arch/wasm/kernel/smp.c b/arch/wasm/kernel/smp.c
+--- a/arch/wasm/kernel/smp.c
++++ b/arch/wasm/kernel/smp.c
+@@ -159,6 +159,10 @@ void __init kw_smp_init_cpus(void)
+ 	}
+ }
+ 
++void __init smp_prepare_boot_cpu(void)
++{
++}
++
+ void __init smp_prepare_cpus(unsigned int max_cpus)
+ {
+ }
+@@ -234,7 +238,8 @@ asmlinkage void __noreturn kw_secondary_restart(void)
+ }
+ #endif
+ 
+-void arch_smp_send_reschedule(int cpu)
++/* 5.15 calls smp_send_reschedule(cpu) directly (6.18's arch_ prefix is newer). */
++void smp_send_reschedule(int cpu)
+ {
+ 	kw_irq_raise(cpu, BIT(KW_IPI_RESCHEDULE));
+ }

@@ -1,0 +1,79 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: unkernel <unkernel@localhost>
+Date: Tue, 22 Dec 2026 05:59:29 -0500
+Subject: [PATCH] wasm: 5.15 block limits and PORT_GENERIC for kwblk/kwserial
+
+---
+ drivers/block/kwblk.c       | 30 +++++++++++++++---------------
+ include/uapi/linux/serial.h |  1 +
+ 2 files changed, 16 insertions(+), 15 deletions(-)
+
+diff --git a/drivers/block/kwblk.c b/drivers/block/kwblk.c
+--- a/drivers/block/kwblk.c
++++ b/drivers/block/kwblk.c
+@@ -268,11 +268,6 @@ static const struct block_device_operations kwblk_fops = {
+ 
+ static int __init kwblk_add(u32 index, const struct kwblk_info *info)
+ {
+-	struct queue_limits lim = {
+-		.max_hw_sectors		= 1024,		/* 512 KiB */
+-		.max_segments		= KWBLK_MAX_SEGS,
+-		.logical_block_size	= info->block_size ?: SECTOR_SIZE,
+-	};
+ 	struct kwblk_dev *kd;
+ 	int err;
+ 
+@@ -282,15 +277,6 @@ static int __init kwblk_add(u32 index, const struct kwblk_info *info)
+ 	kd->index = index;
+ 	kd->info = *info;
+ 
+-	if (info->flags & KWBLK_F_FLUSH)
+-		lim.features |= BLK_FEAT_WRITE_CACHE;
+-	if (info->flags & KWBLK_F_DISCARD) {
+-		lim.max_hw_discard_sectors = UINT_MAX >> SECTOR_SHIFT;
+-		lim.discard_granularity = PAGE_SIZE;
+-	}
+-	if (info->flags & KWBLK_F_WRITE_ZEROES)
+-		lim.max_write_zeroes_sectors = UINT_MAX >> SECTOR_SHIFT;
+-
+ 	kd->tag_set.ops = &kwblk_mq_ops;
+ 	kd->tag_set.nr_hw_queues = 1;
+ 	kd->tag_set.nr_maps = 1;
+@@ -302,11 +288,25 @@ static int __init kwblk_add(u32 index, const struct kwblk_info *info)
+ 	if (err)
+ 		goto out_free;
+ 
+-	kd->disk = blk_mq_alloc_disk(&kd->tag_set, &lim, kd);
++	kd->disk = blk_mq_alloc_disk(&kd->tag_set, kd);
+ 	if (IS_ERR(kd->disk)) {
+ 		err = PTR_ERR(kd->disk);
+ 		goto out_tags;
+ 	}
++	blk_queue_max_hw_sectors(kd->disk->queue, 1024);	/* 512 KiB */
++	blk_queue_max_segments(kd->disk->queue, KWBLK_MAX_SEGS);
++	blk_queue_logical_block_size(kd->disk->queue,
++				     info->block_size ?: SECTOR_SIZE);
++	if (info->flags & KWBLK_F_FLUSH)
++		blk_queue_write_cache(kd->disk->queue, true, false);
++	if (info->flags & KWBLK_F_DISCARD) {
++		blk_queue_max_discard_sectors(kd->disk->queue,
++					      UINT_MAX >> SECTOR_SHIFT);
++		kd->disk->queue->limits.discard_granularity = PAGE_SIZE;
++	}
++	if (info->flags & KWBLK_F_WRITE_ZEROES)
++		blk_queue_max_write_zeroes_sectors(kd->disk->queue,
++						   UINT_MAX >> SECTOR_SHIFT);
+ 	kd->disk->major = kwblk_major;
+ 	kd->disk->first_minor = index * KWBLK_MINORS;
+ 	kd->disk->minors = KWBLK_MINORS;
+diff --git a/include/uapi/linux/serial.h b/include/uapi/linux/serial.h
+--- a/include/uapi/linux/serial.h
++++ b/include/uapi/linux/serial.h
+@@ -48,6 +48,7 @@ struct serial_struct {
+  * These are the supported serial types.
+  */
+ #define PORT_UNKNOWN	0
++#define PORT_GENERIC	(-1)
+ #define PORT_8250	1
+ #define PORT_16450	2
+ #define PORT_16550	3

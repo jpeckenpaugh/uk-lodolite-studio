@@ -66,7 +66,7 @@ as on UP while it runs.
 diff --git a/drivers/video/fbdev/Kconfig b/drivers/video/fbdev/Kconfig
 --- a/drivers/video/fbdev/Kconfig
 +++ b/drivers/video/fbdev/Kconfig
-@@ -1685,6 +1685,16 @@ config FB_VIRTUAL
+@@ -2068,6 +2068,16 @@ config FB_VIRTUAL
  
  	  If unsure, say N.
  
@@ -86,7 +86,7 @@ diff --git a/drivers/video/fbdev/Kconfig b/drivers/video/fbdev/Kconfig
 diff --git a/drivers/video/fbdev/Makefile b/drivers/video/fbdev/Makefile
 --- a/drivers/video/fbdev/Makefile
 +++ b/drivers/video/fbdev/Makefile
-@@ -126,3 +126,4 @@ obj-$(CONFIG_FB_SIMPLE)           += simplefb.o
+@@ -132,3 +132,4 @@ obj-$(CONFIG_FB_SIMPLE)           += simplefb.o
  
  # the test framebuffer is last
  obj-$(CONFIG_FB_VIRTUAL)          += vfb.o

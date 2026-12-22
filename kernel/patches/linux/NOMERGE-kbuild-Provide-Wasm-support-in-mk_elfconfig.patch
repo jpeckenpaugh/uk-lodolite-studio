@@ -6,14 +6,14 @@ Subject: [PATCH] NOMERGE: kbuild: Provide Wasm support in mk_elfconfig
 This is some kind of emulation for the modpost parts of Kbuild which
 currently assumes that ELF is used by all targets.
 ---
- scripts/mod/mk_elfconfig.c |  8 ++++++--
- scripts/mod/modpost.c      | 13 +++++++++++++
- 2 files changed, 19 insertions(+), 2 deletions(-)
+ scripts/mod/mk_elfconfig.c | 8 ++++++--
+ scripts/mod/modpost.c      | 7 +++++++
+ 2 files changed, 13 insertions(+), 2 deletions(-)
 
 diff --git a/scripts/mod/mk_elfconfig.c b/scripts/mod/mk_elfconfig.c
 --- a/scripts/mod/mk_elfconfig.c
 +++ b/scripts/mod/mk_elfconfig.c
-@@ -13,10 +13,14 @@ main(int argc, char **argv)
+@@ -14,10 +14,14 @@ main(int argc, char **argv)
  		fprintf(stderr, "Error: input truncated\n");
  		return 1;
  	}
@@ -33,29 +33,16 @@ diff --git a/scripts/mod/mk_elfconfig.c b/scripts/mod/mk_elfconfig.c
 diff --git a/scripts/mod/modpost.c b/scripts/mod/modpost.c
 --- a/scripts/mod/modpost.c
 +++ b/scripts/mod/modpost.c
-@@ -74,6 +74,8 @@ static unsigned int nr_unresolved;
- 
- #define MODULE_NAME_LEN (64 - sizeof(Elf_Addr))
- 
-+static void write_vmlinux_export_c_file(struct module *mod);
-+
- void modpost_log(bool is_error, const char *fmt, ...)
- {
- 	va_list arglist;
-@@ -421,6 +423,17 @@ static int parse_elf(struct elf_info *info, const char *filename)
+@@ -490,6 +490,13 @@ static int parse_elf(struct elf_info *info, const char *filename)
  		perror(filename);
  		exit(1);
  	}
 +
-+	/* Generate a dummy for vmlinux on Wasm. */
++	/* Wasm is not ELF: 5.15 needs no vmlinux export file, so stop here. */
 +	if (strcmp(filename, "vmlinux.o") == 0 &&
 +	    info->size >= 4UL &&
-+	    memcmp(hdr, "\x00" "asm", 4UL) == 0) {
-+		struct module *mod =
-+			new_module(filename, strlen(filename) - strlen(".o"));
-+		write_vmlinux_export_c_file(mod);
++	    memcmp(hdr, "\x00" "asm", 4UL) == 0)
 +		exit(0);
-+	}
 +
  	info->hdr = hdr;
  	if (info->size < sizeof(*hdr)) {

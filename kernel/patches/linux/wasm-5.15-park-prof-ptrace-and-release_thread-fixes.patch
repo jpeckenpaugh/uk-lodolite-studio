@@ -1,0 +1,136 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: unkernel <unkernel@localhost>
+Date: Tue, 22 Dec 2026 05:49:39 -0500
+Subject: [PATCH] wasm: 5.15 park, prof, ptrace and release_thread fixes
+
+---
+ arch/wasm/kernel/park.c    | 14 +++++++-------
+ arch/wasm/kernel/process.c |  4 ++++
+ arch/wasm/kernel/prof.c    |  2 +-
+ arch/wasm/kernel/ptrace.c  |  8 ++++----
+ 4 files changed, 16 insertions(+), 12 deletions(-)
+
+diff --git a/arch/wasm/kernel/park.c b/arch/wasm/kernel/park.c
+--- a/arch/wasm/kernel/park.c
++++ b/arch/wasm/kernel/park.c
+@@ -574,7 +574,7 @@ static void kw_park_cycle(void)
+ 	    !kw_park_settle_work(deadline) &&
+ 	    !kw_park_phase(&kw_park_kthreads, true,
+ 			   kw_park_drop ? kw_park_drop_caches(deadline) : deadline)) {
+-		strscpy(kw_park_blocker, "-");
++		strscpy(kw_park_blocker, "-", sizeof(kw_park_blocker));
+ 		kw_park_self(kw_parkd_fn, NULL);	/* the idle loop finishes */
+ #ifdef CONFIG_SMP
+ 		/* CPU 0 called the rendezvous off before this stack switched out. */
+@@ -606,7 +606,7 @@ static unsigned long kw_park_mark_free(void)
+ 		spin_lock_irqsave(&zone->lock, flags);
+ 		for_each_migratetype_order(order, type) {
+ 			list = &zone->free_area[order].free_list[type];
+-			list_for_each_entry(page, list, buddy_list) {
++			list_for_each_entry(page, list, lru) {
+ 				unsigned long pfn = page_to_pfn(page);
+ 
+ 				if (pfn + (1UL << order) > kw_park_free_bits)
+@@ -691,7 +691,7 @@ static bool kw_park_settle(int bad)
+ 	WRITE_ONCE(kw_park_users, 0);
+ 	WRITE_ONCE(kw_park_kthreads, 0);
+ 	if (!bad)
+-		strscpy(kw_park_blocker, "-");	/* SMP: a retried round named one */
++		strscpy(kw_park_blocker, "-", sizeof(kw_park_blocker));	/* SMP: a retried round named one */
+ 	if (bad || !kw_park_snap)
+ 		return false;
+ 	kw_park_snap = 0;
+@@ -711,7 +711,7 @@ static int kw_park_snapshot(void)
+ 				      kw_park_nr_free ? kw_park_free_bits : 0);
+ 
+ 	if (err)
+-		strscpy(kw_park_blocker, "host");
++		strscpy(kw_park_blocker, "host", sizeof(kw_park_blocker));
+ 	return err;
+ }
+ 
+@@ -1122,16 +1122,16 @@ static void kw_park_wipe_on_fork(void)
+ 	for (i = 0; i < n; i++) {
+ 		struct mm_struct *mm = mms[i];
+ 		struct vm_area_struct *vma;
+-		VMA_ITERATOR(vmi, mm, 0);
+ 
+ 		/* Processes that share one mm (CLONE_VM): once. */
+ 		for (j = 0; j < i && mms[j] != mm; j++)
+ 			;
+ 		if (j == i) {
+ 			mmap_read_lock(mm);
+-			for_each_vma(vmi, vma) {
++			for (vma = mm->mmap; vma; vma = vma->vm_next) {
+ 				if (vma->vm_flags & VM_WIPEONFORK) {
+-					zap_vma_pages(vma);
++					zap_page_range(vma, vma->vm_start,
++						       vma->vm_end - vma->vm_start);
+ 					wiped++;
+ 				}
+ 			}
+diff --git a/arch/wasm/kernel/process.c b/arch/wasm/kernel/process.c
+--- a/arch/wasm/kernel/process.c
++++ b/arch/wasm/kernel/process.c
+@@ -415,6 +415,10 @@ void flush_thread(void)
+ {
+ }
+ 
++void release_thread(struct task_struct *dead_task)
++{
++}
++
+ int copy_thread(unsigned long clone_flags, unsigned long stack_start,
+ 		unsigned long stk_sz, struct task_struct *p, unsigned long tls)
+ {
+diff --git a/arch/wasm/kernel/prof.c b/arch/wasm/kernel/prof.c
+--- a/arch/wasm/kernel/prof.c
++++ b/arch/wasm/kernel/prof.c
+@@ -115,7 +115,7 @@ early_initcall(kw_prof_init);
+ /* The path the task sees (an overlay's, not its lower layer's), its tail if long. */
+ static void kw_prof_name(struct file *f, char *out)
+ {
+-	char *p = d_path(file_user_path(f), kw_prof_path_buf, sizeof(kw_prof_path_buf));
++	char *p = d_path(&f->f_path, kw_prof_path_buf, sizeof(kw_prof_path_buf));
+ 	size_t n;
+ 
+ 	if (IS_ERR(p)) {
+diff --git a/arch/wasm/kernel/ptrace.c b/arch/wasm/kernel/ptrace.c
+--- a/arch/wasm/kernel/ptrace.c
++++ b/arch/wasm/kernel/ptrace.c
+@@ -193,7 +193,7 @@ enum aarch64_regset {
+ 
+ static const struct user_regset aarch64_regsets[] = {
+ 	[REGSET_GPR] = {
+-		USER_REGSET_NOTE_TYPE(PRSTATUS),
++		.core_note_type = NT_PRSTATUS,
+ 		.n = sizeof(struct user_pt_regs) / sizeof(u64),
+ 		.size = sizeof(u64),
+ 		.align = sizeof(u64),
+@@ -201,7 +201,7 @@ static const struct user_regset aarch64_regsets[] = {
+ 		.set = gpr_set,
+ 	},
+ 	[REGSET_FPR] = {
+-		USER_REGSET_NOTE_TYPE(PRFPREG),
++		.core_note_type = NT_PRFPREG,
+ 		/* 32-bit units: FPSR and FPCR are 32 bits wide. */
+ 		.n = sizeof(struct user_fpsimd_state) / sizeof(u32),
+ 		.size = sizeof(u32),
+@@ -210,7 +210,7 @@ static const struct user_regset aarch64_regsets[] = {
+ 		.set = fpr_set,
+ 	},
+ 	[REGSET_TLS] = {
+-		USER_REGSET_NOTE_TYPE(ARM_TLS),
++		.core_note_type = NT_ARM_TLS,
+ 		.n = 2,
+ 		.size = sizeof(u64),
+ 		.align = sizeof(u64),
+@@ -218,7 +218,7 @@ static const struct user_regset aarch64_regsets[] = {
+ 		.set = tls_set,
+ 	},
+ 	[REGSET_SYSTEM_CALL] = {
+-		USER_REGSET_NOTE_TYPE(ARM_SYSTEM_CALL),
++		.core_note_type = NT_ARM_SYSTEM_CALL,
+ 		.n = 1,
+ 		.size = sizeof(int),
+ 		.align = sizeof(int),

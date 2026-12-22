@@ -47,10 +47,10 @@ WASM_IRQ_BT on CPU 0, whose handler sends it.
 diff --git a/drivers/bluetooth/Kconfig b/drivers/bluetooth/Kconfig
 --- a/drivers/bluetooth/Kconfig
 +++ b/drivers/bluetooth/Kconfig
-@@ -511,4 +511,15 @@ config BT_INTEL_PCIE
+@@ -435,4 +435,15 @@ config BT_VIRTIO
+ 	  Say Y here to compile support for HCI over Virtio into the
+ 	  kernel or say M to compile as a module.
  
- 	  Say Y here to compiler support for Intel Bluetooth PCIe device into
- 	  the kernel or say M to compile it as module (btintel_pcie)
 +config BT_KWBT
 +	bool "unkernel host Bluetooth controller"
 +	depends on WASM
@@ -66,14 +66,14 @@ diff --git a/drivers/bluetooth/Kconfig b/drivers/bluetooth/Kconfig
 diff --git a/drivers/bluetooth/Makefile b/drivers/bluetooth/Makefile
 --- a/drivers/bluetooth/Makefile
 +++ b/drivers/bluetooth/Makefile
-@@ -29,6 +29,7 @@ obj-$(CONFIG_BT_RTL)		+= btrtl.o
+@@ -26,6 +26,7 @@ obj-$(CONFIG_BT_BCM)		+= btbcm.o
+ obj-$(CONFIG_BT_RTL)		+= btrtl.o
  obj-$(CONFIG_BT_QCA)		+= btqca.o
- obj-$(CONFIG_BT_MTK)		+= btmtk.o
  
 +obj-$(CONFIG_BT_KWBT)		+= kwbt.o
  obj-$(CONFIG_BT_VIRTIO)		+= virtio_bt.o
- obj-$(CONFIG_BT_NXPUART)	+= btnxpuart.o
  
+ obj-$(CONFIG_BT_HCIUART_NOKIA)	+= hci_nokia.o
 diff --git a/drivers/bluetooth/kwbt.c b/drivers/bluetooth/kwbt.c
 new file mode 100644
 --- /dev/null

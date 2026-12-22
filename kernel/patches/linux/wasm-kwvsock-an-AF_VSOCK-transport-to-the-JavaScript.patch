@@ -78,7 +78,7 @@ diff --git a/net/vmw_vsock/Makefile b/net/vmw_vsock/Makefile
 +obj-$(CONFIG_KWVSOCK) += kwvsock.o
  
  vsock-y += af_vsock.o af_vsock_tap.o vsock_addr.o
- vsock-$(CONFIG_BPF_SYSCALL) += vsock_bpf.o
+ 
 diff --git a/net/vmw_vsock/kwvsock.c b/net/vmw_vsock/kwvsock.c
 new file mode 100644
 --- /dev/null

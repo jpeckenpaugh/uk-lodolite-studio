@@ -1,0 +1,39 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: unkernel <unkernel@localhost>
+Date: Tue, 22 Dec 2026 06:01:36 -0500
+Subject: [PATCH] wasm: fix PAGE_SIZE for linker script and define pm_power_off
+
+---
+ arch/wasm/include/asm/page.h | 3 ++-
+ arch/wasm/kernel/reboot.c    | 5 +++++
+ 2 files changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/arch/wasm/include/asm/page.h b/arch/wasm/include/asm/page.h
+--- a/arch/wasm/include/asm/page.h
++++ b/arch/wasm/include/asm/page.h
+@@ -4,8 +4,9 @@
+ #define _ASM_WASM_PAGE_H
+ 
+ /* PAGE_SHIFT determines the page size (no vdso/page.h in 5.15). */
++#include <linux/const.h>
+ #define PAGE_SHIFT		12
+-#define PAGE_SIZE		(1UL << PAGE_SHIFT)
++#define PAGE_SIZE		(_AC(1, UL) << PAGE_SHIFT)
+ #define PAGE_MASK		(~(PAGE_SIZE-1))
+ 
+ #include <asm/setup.h>
+diff --git a/arch/wasm/kernel/reboot.c b/arch/wasm/kernel/reboot.c
+--- a/arch/wasm/kernel/reboot.c
++++ b/arch/wasm/kernel/reboot.c
+@@ -5,6 +5,11 @@
+ #include <linux/printk.h>
+ #include <asm/wasm.h>
+ 
++void machine_power_off(void);
++
++void (*pm_power_off)(void) = machine_power_off;
++EXPORT_SYMBOL_GPL(pm_power_off);
++
+ void machine_restart(char *cmd)
+ {
+ 	local_irq_disable();

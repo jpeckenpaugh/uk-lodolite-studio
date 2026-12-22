@@ -43,20 +43,20 @@ new file mode 100644
 diff --git a/kernel/panic.c b/kernel/panic.c
 --- a/kernel/panic.c
 +++ b/kernel/panic.c
-@@ -38,6 +38,7 @@
- #include <linux/seq_buf.h>
- #include <linux/sys_info.h>
- #include <trace/events/error_report.h>
+@@ -33,6 +33,7 @@
+ #include <linux/ratelimit.h>
+ #include <linux/debugfs.h>
+ #include <linux/sysfs.h>
 +#include <asm/panic.h>
  #include <asm/sections.h>
  
  #define PANIC_TIMER_STEP 100
-@@ -559,6 +560,8 @@ void vpanic(const char *fmt, va_list args)
- 		panic_console_replay)
- 		console_flush_on_panic(CONSOLE_REPLAY_ALL);
+@@ -378,6 +379,8 @@ void panic(const char *fmt, ...)
+ 	debug_locks_off();
+ 	console_flush_on_panic(CONSOLE_FLUSH_PENDING);
  
 +	arch_panic_notify(buf);
 +
- 	if (!panic_blink)
- 		panic_blink = no_blink;
+ 	panic_print_sys_info();
  
+ 	if (!panic_blink)

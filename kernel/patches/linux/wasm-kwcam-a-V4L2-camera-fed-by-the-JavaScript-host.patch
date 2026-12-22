@@ -93,17 +93,17 @@ kw_host_call(), so the timer is pinned to CPU 0 and its frame imports
 are made there.
 ---
  drivers/media/Kconfig           |   13 +
- drivers/media/platform/Makefile |    1 +
+ drivers/media/platform/Makefile |    4 +
  drivers/media/platform/kwcam.c  | 1023 +++++++++++++++++++++++++++++++
  include/uapi/linux/kwcam.h      |   46 ++
- 4 files changed, 1083 insertions(+)
+ 4 files changed, 1086 insertions(+)
  create mode 100644 drivers/media/platform/kwcam.c
  create mode 100644 include/uapi/linux/kwcam.h
 
 diff --git a/drivers/media/Kconfig b/drivers/media/Kconfig
 --- a/drivers/media/Kconfig
 +++ b/drivers/media/Kconfig
-@@ -236,6 +236,19 @@ endif
+@@ -234,6 +234,19 @@ endif
  
  source "drivers/media/firewire/Kconfig"
  
@@ -120,18 +120,22 @@ diff --git a/drivers/media/Kconfig b/drivers/media/Kconfig
 +	  core itself, so no media category of the filter (and so no media
 +	  controller) is needed. The driver is drivers/media/platform/kwcam.c.
 +
- # Common driver options
- source "drivers/media/common/Kconfig"
+ endmenu
  
+ #
 diff --git a/drivers/media/platform/Makefile b/drivers/media/platform/Makefile
 --- a/drivers/media/platform/Makefile
 +++ b/drivers/media/platform/Makefile
-@@ -37,5 +37,6 @@ obj-y += xilinx/
- # Please place here only ancillary drivers that aren't SoC-specific
- # Please keep it alphabetically sorted by Kconfig name
- # (e. g. LC_ALL=C sort Makefile)
+@@ -23,6 +23,10 @@ obj-$(CONFIG_VIDEO_CODA)		+= coda/
+ obj-$(CONFIG_VIDEO_IMX_PXP)		+= imx-pxp.o
+ obj-$(CONFIG_VIDEO_IMX8_JPEG)		+= imx-jpeg/
+ 
++# Please place here only ancillary drivers that aren't SoC-specific
++# Please keep it alphabetically sorted by Kconfig name
++# (e. g. LC_ALL=C sort Makefile)
 +obj-$(CONFIG_VIDEO_KWCAM)		+= kwcam.o
  obj-$(CONFIG_VIDEO_MEM2MEM_DEINTERLACE)	+= m2m-deinterlace.o
+ 
  obj-$(CONFIG_VIDEO_MUX)			+= video-mux.o
 diff --git a/drivers/media/platform/kwcam.c b/drivers/media/platform/kwcam.c
 new file mode 100644

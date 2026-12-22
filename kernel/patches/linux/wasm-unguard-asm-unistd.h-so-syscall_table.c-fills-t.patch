@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: unkernel <unkernel@localhost>
+Date: Tue, 22 Dec 2026 06:24:11 -0500
+Subject: [PATCH] wasm: unguard asm/unistd.h so syscall_table.c fills the table
+
+---
+ arch/wasm/include/asm/unistd.h | 9 ++++-----
+ arch/wasm/kernel/traps.c       | 1 -
+ 2 files changed, 4 insertions(+), 6 deletions(-)
+
+diff --git a/arch/wasm/include/asm/unistd.h b/arch/wasm/include/asm/unistd.h
+--- a/arch/wasm/include/asm/unistd.h
++++ b/arch/wasm/include/asm/unistd.h
+@@ -1,12 +1,11 @@
+ /* SPDX-License-Identifier: GPL-2.0-only */
+-#ifndef _ASM_WASM_UNISTD_H
+-#define _ASM_WASM_UNISTD_H
+-
++/*
++ * No include guard: syscall_table.c includes this a second time with a
++ * different __SYSCALL(), as arm64's asm/unistd.h does.
++ */
+ /* Same set of wants as arm64 (no compat): user mode sees the arm64 syscall ABI. */
+ #define __ARCH_WANT_SYS_CLONE
+ 
+ #include <uapi/asm/unistd.h>
+ 
+ #define NR_syscalls (__NR_syscalls)
+-
+-#endif /* _ASM_WASM_UNISTD_H */
+diff --git a/arch/wasm/kernel/traps.c b/arch/wasm/kernel/traps.c
+--- a/arch/wasm/kernel/traps.c
++++ b/arch/wasm/kernel/traps.c
+@@ -5,7 +5,6 @@
+  * kernel (syscall, page fault, illegal instruction, budget/interrupt).
+  */
+ 
+-#include <linux/entry-common.h>
+ #include <linux/entry-common.h>
+ #include <linux/kw_park.h>
+ #include <linux/nospec.h>

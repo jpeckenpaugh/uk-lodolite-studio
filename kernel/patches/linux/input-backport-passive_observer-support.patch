@@ -1,0 +1,53 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: unkernel <unkernel@localhost>
+Date: Tue, 22 Dec 2026 06:00:20 -0500
+Subject: [PATCH] input: backport passive_observer support
+
+---
+ drivers/input/input.c | 15 ++++++++++-----
+ include/linux/input.h |  1 +
+ 2 files changed, 11 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/input/input.c b/drivers/input/input.c
+--- a/drivers/input/input.c
++++ b/drivers/input/input.c
+@@ -628,6 +628,9 @@ int input_open_device(struct input_handle *handle)
+ 
+ 	handle->open++;
+ 
++	if (handle->handler->passive_observer)
++		goto out;
++
+ 	if (dev->users++ || dev->inhibited) {
+ 		/*
+ 		 * Device is already opened and/or inhibited,
+@@ -691,11 +694,13 @@ void input_close_device(struct input_handle *handle)
+ 
+ 	__input_release_device(handle);
+ 
+-	if (!--dev->users && !dev->inhibited) {
+-		if (dev->poller)
+-			input_dev_poller_stop(dev->poller);
+-		if (dev->close)
+-			dev->close(dev);
++	if (!handle->handler->passive_observer) {
++		if (!--dev->users && !dev->inhibited) {
++			if (dev->poller)
++				input_dev_poller_stop(dev->poller);
++			if (dev->close)
++				dev->close(dev);
++		}
+ 	}
+ 
+ 	if (!--handle->open) {
+diff --git a/include/linux/input.h b/include/linux/input.h
+--- a/include/linux/input.h
++++ b/include/linux/input.h
+@@ -320,6 +320,7 @@ struct input_handler {
+ 	void (*disconnect)(struct input_handle *handle);
+ 	void (*start)(struct input_handle *handle);
+ 
++	bool passive_observer;
+ 	bool legacy_minors;
+ 	int minor;
+ 	const char *name;

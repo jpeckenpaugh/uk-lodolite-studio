@@ -1,0 +1,194 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: unkernel <unkernel@localhost>
+Date: Tue, 22 Dec 2026 05:48:09 -0500
+Subject: [PATCH] wasm: 5.15 mm, fault and copy_thread adaptations
+
+---
+ arch/wasm/include/asm/page.h    |  1 +
+ arch/wasm/include/asm/pgalloc.h |  9 ++++++---
+ arch/wasm/include/asm/pgtable.h |  2 ++
+ arch/wasm/kernel/park.c         |  2 +-
+ arch/wasm/kernel/process.c      | 26 ++++++++++++++------------
+ arch/wasm/mm/fault.c            | 17 ++++++++++++-----
+ arch/wasm/mm/init.c             |  5 ++---
+ 7 files changed, 38 insertions(+), 24 deletions(-)
+
+diff --git a/arch/wasm/include/asm/page.h b/arch/wasm/include/asm/page.h
+--- a/arch/wasm/include/asm/page.h
++++ b/arch/wasm/include/asm/page.h
+@@ -66,6 +66,7 @@ typedef struct page *pgtable_t;
+ 
+ #define virt_to_page(addr)	pfn_to_page(virt_to_pfn(addr))
+ #define page_to_virt(page)	pfn_to_virt(page_to_pfn(page))
++#define page_to_phys(page)	((dma_addr_t)page_to_pfn(page) << PAGE_SHIFT)
+ 
+ extern unsigned long memory_start;
+ extern unsigned long memory_end;
+diff --git a/arch/wasm/include/asm/pgalloc.h b/arch/wasm/include/asm/pgalloc.h
+--- a/arch/wasm/include/asm/pgalloc.h
++++ b/arch/wasm/include/asm/pgalloc.h
+@@ -33,10 +33,13 @@ static inline void p4d_populate(struct mm_struct *mm, p4d_t *p4d, pud_t *pud)
+ extern pgd_t *pgd_alloc(struct mm_struct *mm);
+ 
+ #define __pte_free_tlb(tlb, pte, address) \
+-	tlb_remove_ptdesc((tlb), page_ptdesc(pte))
++do { \
++	pgtable_pte_page_dtor(pte); \
++	tlb_remove_page((tlb), pte); \
++} while (0)
+ #define __pmd_free_tlb(tlb, pmd, address) \
+-	tlb_remove_ptdesc((tlb), virt_to_ptdesc(pmd))
++	pmd_free((tlb)->mm, pmd)
+ #define __pud_free_tlb(tlb, pud, address) \
+-	tlb_remove_ptdesc((tlb), virt_to_ptdesc(pud))
++	pud_free((tlb)->mm, pud)
+ 
+ #endif /* _ASM_WASM_PGALLOC_H */
+diff --git a/arch/wasm/include/asm/pgtable.h b/arch/wasm/include/asm/pgtable.h
+--- a/arch/wasm/include/asm/pgtable.h
++++ b/arch/wasm/include/asm/pgtable.h
+@@ -319,6 +319,8 @@ static inline pte_t pte_mkwrite_novma(pte_t pte)
+ 	return __pte(pte_val(pte) | _PAGE_WRITE);
+ }
+ 
++#define pte_mkwrite(pte)	pte_mkwrite_novma(pte)
++
+ static inline pte_t pte_mkdirty(pte_t pte)
+ {
+ 	return __pte(pte_val(pte) | _PAGE_DIRTY);
+diff --git a/arch/wasm/kernel/park.c b/arch/wasm/kernel/park.c
+--- a/arch/wasm/kernel/park.c
++++ b/arch/wasm/kernel/park.c
+@@ -104,7 +104,7 @@
+ #include <linux/gfp.h>
+ #include <linux/init.h>
+ #include <linux/interrupt.h>
+-#include <linux/irq-entry-common.h>
++#include <linux/entry-common.h>
+ #include <linux/jiffies.h>
+ #include <linux/mm.h>
+ #include <linux/kthread.h>
+diff --git a/arch/wasm/kernel/process.c b/arch/wasm/kernel/process.c
+--- a/arch/wasm/kernel/process.c
++++ b/arch/wasm/kernel/process.c
+@@ -295,7 +295,7 @@ void kw_exit_to_user_move(void)
+  */
+ void arch_stay_move_to(struct task_struct *p, int cpu)
+ {
+-	if (p->flags & (PF_KTHREAD | PF_USER_WORKER))
++	if (p->flags & (PF_KTHREAD | PF_IO_WORKER))
+ 		return;
+ 	p->thread.move_to = cpu + 1;
+ 	set_tsk_thread_flag(p, TIF_KW_MOVE);
+@@ -329,7 +329,7 @@ bool arch_stay_may_move(struct task_struct *p)
+ {
+ 	if (p->flags & PF_KTHREAD)
+ 		return p == current && p->thread.restart_fn;
+-	return !(p->flags & PF_USER_WORKER);
++	return !(p->flags & PF_IO_WORKER);
+ }
+ 
+ void arch_stay_move(struct task_struct *p)
+@@ -415,25 +415,26 @@ void flush_thread(void)
+ {
+ }
+ 
+-int copy_thread(struct task_struct *p, const struct kernel_clone_args *args)
++int copy_thread(unsigned long clone_flags, unsigned long stack_start,
++		unsigned long stk_sz, struct task_struct *p, unsigned long tls)
+ {
+ 	struct pt_regs *childregs = task_pt_regs(p);
+ 
+ 	task_thread_info(p)->flags |= _TIF_NEVER_RUN;
+ 
+-	if (unlikely(args->fn)) {
+-		/* Kernel thread (or user worker). */
++	if (unlikely(p->flags & (PF_KTHREAD | PF_IO_WORKER))) {
++		/* Kernel thread (or user worker): stack_start is fn, stk_sz arg. */
+ 		memset(childregs, 0, sizeof(*childregs));
+-		p->thread.fn = args->fn;
+-		p->thread.fn_arg = args->fn_arg;
++		p->thread.fn = (int (*)(void *))stack_start;
++		p->thread.fn_arg = (void *)stk_sz;
+ 	} else {
+ 		*childregs = *current_pt_regs();
+ 		childregs->user.x[0] = 0; /* child returns 0 */
+-		if (args->stack)
+-			childregs->user.sp = args->stack;
++		if (stack_start)
++			childregs->user.sp = stack_start;
+ 		/* Otherwise the child keeps the parent's TPIDR_EL0, as on arm64. */
+-		if (args->flags & CLONE_SETTLS)
+-			childregs->user.tpidr_el0 = args->tls;
++		if (clone_flags & CLONE_SETTLS)
++			childregs->user.tpidr_el0 = tls;
+ 		p->thread.fn = NULL;
+ 		p->thread.fn_arg = NULL;
+ 	}
+@@ -480,7 +481,8 @@ void arch_setup_new_exec(void)
+ 	struct mm_struct *mm = current->mm;
+ 	unsigned long gap;
+ 
+-	if ((current->flags & PF_RANDOMIZE) || !mm_flags_test(MMF_TOPDOWN, mm))
++	if ((current->flags & PF_RANDOMIZE) ||
++	    mm->get_unmapped_area != arch_get_unmapped_area_topdown)
+ 		return;
+ 	gap = STACK_TOP - mm->mmap_base;
+ 	mm->mmap_base -= (KW_DTLB_SPAN / 2 - gap) & (KW_DTLB_SPAN - 1);
+diff --git a/arch/wasm/mm/fault.c b/arch/wasm/mm/fault.c
+--- a/arch/wasm/mm/fault.c
++++ b/arch/wasm/mm/fault.c
+@@ -136,9 +136,19 @@ static vm_fault_t kw_handle_fault(struct pt_regs *regs, unsigned long addr,
+ 	perf_sw_event(PERF_COUNT_SW_PAGE_FAULTS, 1, regs, addr);
+ 
+ retry:
+-	vma = lock_mm_and_find_vma(mm, addr, regs);
+-	if (unlikely(!vma))
++	mmap_read_lock(mm);
++	vma = find_vma(mm, addr);
++	if (unlikely(!vma)) {
++		mmap_read_unlock(mm);
+ 		return VM_FAULT_SIGSEGV;
++	}
++	if (unlikely(vma->vm_start > addr)) {
++		if (!(vma->vm_flags & VM_GROWSDOWN) ||
++		    expand_stack(vma, addr)) {
++			mmap_read_unlock(mm);
++			return VM_FAULT_SIGSEGV;
++		}
++	}
+ 
+ 	if (unlikely(access_error(access, vma))) {
+ 		mmap_read_unlock(mm);
+@@ -159,9 +169,6 @@ static vm_fault_t kw_handle_fault(struct pt_regs *regs, unsigned long addr,
+ 		      (user && signal_pending(current)))))
+ 		return user ? 0 : VM_FAULT_SIGSEGV;
+ 
+-	if (fault & VM_FAULT_COMPLETED)
+-		return 0;
+-
+ 	if (unlikely(fault & VM_FAULT_RETRY)) {
+ 		flags |= FAULT_FLAG_TRIED;
+ 		goto retry;
+diff --git a/arch/wasm/mm/init.c b/arch/wasm/mm/init.c
+--- a/arch/wasm/mm/init.c
++++ b/arch/wasm/mm/init.c
+@@ -29,11 +29,11 @@ void __init paging_init(void)
+ 
+ pgd_t *pgd_alloc(struct mm_struct *mm)
+ {
+-	return __pgd_alloc(mm, 0);
++	return (pgd_t *)__get_free_page(GFP_PGTABLE_USER);
+ }
+ 
+ /* protection_map: same as riscv. */
+-static const pgprot_t protection_map[16] = {
++pgprot_t protection_map[16] = {
+ 	[VM_NONE]					= PAGE_NONE,
+ 	[VM_READ]					= PAGE_READ,
+ 	[VM_WRITE]					= PAGE_COPY,
+@@ -51,4 +51,3 @@ static const pgprot_t protection_map[16] = {
+ 	[VM_SHARED | VM_EXEC | VM_WRITE]		= PAGE_SHARED_EXEC,
+ 	[VM_SHARED | VM_EXEC | VM_WRITE | VM_READ]	= PAGE_SHARED_EXEC
+ };
+-DECLARE_VM_GET_PAGE_PROT

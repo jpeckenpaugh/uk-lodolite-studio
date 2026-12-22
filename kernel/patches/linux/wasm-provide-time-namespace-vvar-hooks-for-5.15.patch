@@ -1,0 +1,61 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: unkernel <unkernel@localhost>
+Date: Tue, 22 Dec 2026 06:36:10 -0500
+Subject: [PATCH] wasm: provide time namespace vvar hooks for 5.15
+
+---
+ arch/wasm/Kconfig       |  8 +++++---
+ arch/wasm/kernel/time.c | 20 ++++++++++++++++++++
+ 2 files changed, 25 insertions(+), 3 deletions(-)
+
+diff --git a/arch/wasm/Kconfig b/arch/wasm/Kconfig
+--- a/arch/wasm/Kconfig
++++ b/arch/wasm/Kconfig
+@@ -32,12 +32,14 @@ config WASM
+ 	select GENERIC_IRQ_SHOW
+ 	select GENERIC_CLOCKEVENTS
+ 	select GENERIC_SCHED_CLOCK
+-	# 6.18 CONFIG_TIME_NS depends on GENERIC_GETTIMEOFDAY (the generic
+-	# time namespace data page code in lib/vdso/datastore.o); no vDSO is
+-	# exposed to user space, see asm/vdso/clocksource.h.
++	# Time namespaces (5.15 CONFIG_TIME_NS depends on GENERIC_VDSO_TIME_NS).
++	# No vDSO is exposed to user space (see asm/vdso/clocksource.h); the
++	# namespace offsets apply in the syscalls, and time.c provides
++	# arch_get_vdso_data()/vdso_join_timens() for the vvar page setup.
+ 	select HAVE_GENERIC_VDSO
+ 	select GENERIC_GETTIMEOFDAY
+ 	select GENERIC_TIME_VSYSCALL
++	select GENERIC_VDSO_TIME_NS
+ 	select HAVE_SYSCALL_TRACEPOINTS
+ 	select ARCH_HAVE_PANIC_NOTIFY
+ 	select ARCH_USE_BUILTIN_BSWAP
+diff --git a/arch/wasm/kernel/time.c b/arch/wasm/kernel/time.c
+--- a/arch/wasm/kernel/time.c
++++ b/arch/wasm/kernel/time.c
+@@ -11,6 +11,26 @@
+ #include <asm/time.h>
+ #include <asm/wasm.h>
+ 
++#ifdef CONFIG_TIME_NS
++#include <linux/time_namespace.h>
++#include <vdso/datapage.h>
++
++/*
++ * No user-space vDSO: time namespaces apply their offsets in the syscalls
++ * (do_timens_ktime_to_host() and the syscall entry points); these satisfy
++ * the generic time namespace vvar page setup and need no vvar unmapping.
++ */
++struct vdso_data *arch_get_vdso_data(void *vvar_page)
++{
++	return (struct vdso_data *)vvar_page;
++}
++
++int vdso_join_timens(struct task_struct *task, struct time_namespace *ns)
++{
++	return 0;
++}
++#endif
++
+ #ifdef CONFIG_SMP
+ DEFINE_PER_CPU(long long, kw_timer_expiry) = -1;
+ #else

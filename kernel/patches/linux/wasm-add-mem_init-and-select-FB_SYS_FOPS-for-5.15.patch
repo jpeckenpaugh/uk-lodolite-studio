@@ -1,0 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: unkernel <unkernel@localhost>
+Date: Tue, 22 Dec 2026 06:05:27 -0500
+Subject: [PATCH] wasm: add mem_init() and select FB_SYS_FOPS for 5.15
+
+---
+ arch/wasm/mm/init.c         | 6 ++++++
+ drivers/video/fbdev/Kconfig | 2 +-
+ 2 files changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/arch/wasm/mm/init.c b/arch/wasm/mm/init.c
+--- a/arch/wasm/mm/init.c
++++ b/arch/wasm/mm/init.c
+@@ -31,3 +31,9 @@ pgd_t *pgd_alloc(struct mm_struct *mm)
+ {
+ 	return (pgd_t *)__get_free_page(GFP_PGTABLE_USER);
+ }
++
++void __init mem_init(void)
++{
++	set_max_mapnr(max_pfn);
++	memblock_free_all();
++}
+diff --git a/drivers/video/fbdev/Kconfig b/drivers/video/fbdev/Kconfig
+--- a/drivers/video/fbdev/Kconfig
++++ b/drivers/video/fbdev/Kconfig
+@@ -2071,7 +2071,7 @@ config FB_VIRTUAL
+ config FB_KWFB
+ 	bool "unkernel host display"
+ 	depends on FB=y && WASM
+-	select FB_SYSMEM_FOPS
++	select FB_SYS_FOPS
+ 	help
+ 	  Framebuffer (/dev/fb0) whose pixels the JavaScript host of a
+ 	  unkernel instance reads out of kernel memory (js/core/display.ts).
