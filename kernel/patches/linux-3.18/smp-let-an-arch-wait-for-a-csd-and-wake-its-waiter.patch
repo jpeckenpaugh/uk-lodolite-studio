@@ -1,0 +1,50 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Pooya Parsa <pooya@pi0.io>
+Date: Mon, 16 Nov 2026 23:07:54 +0000
+Subject: [PATCH] smp: let an arch wait for a csd and wake its waiter
+
+A cross-CPU call's sender spins in csd_lock_wait() until the target
+clears CSD_FLAG_LOCK. On an arch whose CPUs are threads of a host that
+may deschedule them at any time (Wasm), a sender that spins while the
+target's thread is not running burns host time and makes itself look
+busy; it wants to spin only for a while and then block until the
+unlock, which then has to wake it.
+
+Add two optional hooks: arch_csd_lock_wait(flags), called by
+csd_lock_wait() while the csd is locked (the generic wait that follows
+then returns at once and provides the acquire), and
+arch_csd_unlocked(flags), called by csd_unlock() after its release
+store; it must not dereference flags, since the csd may be reused or
+gone by then. Without them nothing changes. CSD_LOCK_WAIT_DEBUG's wait
+is left as it is.
+Adapted to Linux 3.18.140: 3.18's call_single_data.flags is u16 and csd_lock_wait()/csd_unlock() take the csd, so call the hooks with &csd->flags (pointer to u16; arch hooks must use that type) and keep the plain while-loop/cpu_relax() and smp_mb() around them.
+---
+ kernel/smp.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/kernel/smp.c b/kernel/smp.c
+--- a/kernel/smp.c
++++ b/kernel/smp.c
+@@ -107,6 +107,11 @@ void __init call_function_init(void)
+  */
+ static void csd_lock_wait(struct call_single_data *csd)
+ {
++#ifdef arch_csd_lock_wait
++	/* The arch's wait: it may block for a while instead of spinning. */
++	if (csd->flags & CSD_FLAG_LOCK)
++		arch_csd_lock_wait(&csd->flags);
++#endif
+ 	while (csd->flags & CSD_FLAG_LOCK)
+ 		cpu_relax();
+ }
+@@ -134,6 +139,10 @@ static void csd_unlock(struct call_single_data *csd)
+ 	smp_mb();
+ 
+ 	csd->flags &= ~CSD_FLAG_LOCK;
++#ifdef arch_csd_unlocked
++	/* Wake a waiter that blocks in arch_csd_lock_wait(). */
++	arch_csd_unlocked(&csd->flags);
++#endif
+ }
+ 
+ static DEFINE_PER_CPU_SHARED_ALIGNED(struct call_single_data, csd_data);
