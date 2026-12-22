@@ -201,7 +201,7 @@ Signed-off-by: Pooya Parsa <pooya@pi0.io>
  arch/wasm/include/asm/linkage.h          |   15 +
  arch/wasm/include/asm/mmu.h              |   10 +
  arch/wasm/include/asm/mmu_context.h      |   33 +
- arch/wasm/include/asm/page.h             |   78 ++
+ arch/wasm/include/asm/page.h             |   79 ++
  arch/wasm/include/asm/panic.h            |   15 +
  arch/wasm/include/asm/park.h             |   74 ++
  arch/wasm/include/asm/pgalloc.h          |   42 +
@@ -250,7 +250,7 @@ Signed-off-by: Pooya Parsa <pooya@pi0.io>
  arch/wasm/kernel/irq.c                   |  387 +++++++
  arch/wasm/kernel/irqflags.c              |   10 +
  arch/wasm/kernel/kwemu_stub.c            |   51 +
- arch/wasm/kernel/park.c                  | 1277 ++++++++++++++++++++++
+ arch/wasm/kernel/park.c                  | 1278 ++++++++++++++++++++++
  arch/wasm/kernel/process.c               |  529 +++++++++
  arch/wasm/kernel/prof.c                  |  314 ++++++
  arch/wasm/kernel/ptrace.c                |  264 +++++
@@ -263,8 +263,8 @@ Signed-off-by: Pooya Parsa <pooya@pi0.io>
  arch/wasm/kernel/sys.c                   |   27 +
  arch/wasm/kernel/syscall_table.c         |   24 +
  arch/wasm/kernel/time.c                  |  126 +++
- arch/wasm/kernel/traps.c                 |  248 +++++
- arch/wasm/kernel/vmlinux.lds.S           |  110 ++
+ arch/wasm/kernel/traps.c                 |  253 +++++
+ arch/wasm/kernel/vmlinux.lds.S           |  121 ++
  arch/wasm/kernel/wait.c                  |  269 +++++
  arch/wasm/kernel/wasi.c                  |  382 +++++++
  arch/wasm/lib/Makefile                   |    4 +
@@ -272,14 +272,14 @@ Signed-off-by: Pooya Parsa <pooya@pi0.io>
  arch/wasm/lib/multi3.c                   |   25 +
  arch/wasm/mm/Makefile                    |    6 +
  arch/wasm/mm/fault.c                     |  367 +++++++
- arch/wasm/mm/init.c                      |   47 +
+ arch/wasm/mm/init.c                      |   54 +
  arch/wasm/mm/sigpage.c                   |   63 ++
  arch/wasm/mm/tlb.c                       |  397 +++++++
  drivers/tty/hvc/Kconfig                  |   18 +
  drivers/tty/hvc/Makefile                 |    1 +
  drivers/tty/hvc/hvc_wasm.c               |  183 ++++
  scripts/Makefile.clang                   |    1 +
- 106 files changed, 10923 insertions(+)
+ 106 files changed, 10948 insertions(+)
  create mode 100644 arch/wasm/Kbuild
  create mode 100644 arch/wasm/Kconfig
  create mode 100644 arch/wasm/Kconfig.debug
@@ -1998,7 +1998,7 @@ diff --git a/arch/wasm/include/asm/page.h b/arch/wasm/include/asm/page.h
 new file mode 100644
 --- /dev/null
 +++ b/arch/wasm/include/asm/page.h
-@@ -0,0 +1,78 @@
+@@ -0,0 +1,79 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +
 +#ifndef _ASM_WASM_PAGE_H
@@ -2028,11 +2028,12 @@ new file mode 100644
 +#define clear_page(page)	memset((page), 0, PAGE_SIZE)
 +#define copy_page(to, from)	memcpy((to), (from), PAGE_SIZE)
 +
-+/*
-+ * No clear_user_page(): the generic one in <linux/highmem.h> is clear_page(),
-+ * and without it clear_user_pages() uses clear_pages().
-+ */
++#define clear_user_page(page, vaddr, pg)	clear_page(page)
 +#define copy_user_page(to, from, vaddr, pg)	copy_page(to, from)
++
++/* 6.x still requires an arch ZERO_PAGE(); 7.3 provided a generic fallback. */
++extern unsigned long empty_zero_page[PAGE_SIZE / sizeof(unsigned long)];
++#define ZERO_PAGE(vaddr)	(virt_to_page(empty_zero_page))
 +
 +typedef struct { unsigned long pte; } pte_t;
 +typedef struct { unsigned long pmd; } pmd_t;
@@ -6146,7 +6147,7 @@ diff --git a/arch/wasm/kernel/park.c b/arch/wasm/kernel/park.c
 new file mode 100644
 --- /dev/null
 +++ b/arch/wasm/kernel/park.c
-@@ -0,0 +1,1277 @@
+@@ -0,0 +1,1278 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * Parking: bring every task to a point where all of its state is in guest
@@ -6745,7 +6746,7 @@ new file mode 100644
 +	struct page *page;
 +	struct zone *zone;
 +	unsigned long flags, n = 0;
-+	unsigned int order;
++	unsigned int order, type;
 +
 +	if (!kw_park_free_map)
 +		return 0;
@@ -6753,7 +6754,8 @@ new file mode 100644
 +	drain_local_pages(NULL);
 +	for_each_populated_zone(zone) {
 +		spin_lock_irqsave(&zone->lock, flags);
-+		for_each_free_list(list, zone, order) {
++		for_each_migratetype_order(order, type) {
++			list = &zone->free_area[order].free_list[type];
 +			list_for_each_entry(page, list, buddy_list) {
 +				unsigned long pfn = page_to_pfn(page);
 +
@@ -7278,8 +7280,8 @@ new file mode 100644
 +		if (j == i) {
 +			mmap_read_lock(mm);
 +			for_each_vma(vmi, vma) {
-+				if (vma_test(vma, VMA_WIPEONFORK_BIT)) {
-+					zap_vma(vma);
++				if (vma->vm_flags & VM_WIPEONFORK) {
++					zap_vma_pages(vma);
 +					wiped++;
 +				}
 +			}
@@ -9620,7 +9622,7 @@ diff --git a/arch/wasm/kernel/traps.c b/arch/wasm/kernel/traps.c
 new file mode 100644
 --- /dev/null
 +++ b/arch/wasm/kernel/traps.c
-@@ -0,0 +1,248 @@
+@@ -0,0 +1,253 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +/*
 + * User mode: the "return to user" path of every user task is a loop around
@@ -9686,9 +9688,14 @@ new file mode 100644
 +	if (nr == NO_SYSCALL)
 +		regs->user.x[0] = -ENOSYS;
 +
-+	/* False: skip the call and keep x0 (a tracer or seccomp may have set it). */
-+	if (syscall_enter_from_user_mode_randomize_stack(regs, &nr) &&
-+	    nr != NO_SYSCALL) {
++	/*
++	 * 6.18 has plain syscall_enter_from_user_mode() (returns the possibly
++	 * modified nr) rather than 7.3's randomize_stack wrapper; KSTACK
++	 * randomisation is not enabled on wasm.
++	 * False: skip the call and keep x0 (a tracer or seccomp may have set it).
++	 */
++	nr = syscall_enter_from_user_mode(regs, nr);
++	if (nr != NO_SYSCALL) {
 +		if (nr >= 0 && nr < NR_syscalls) {
 +			nr = array_index_nospec(nr, NR_syscalls);
 +			regs->user.x[0] = ((syscall_t)sys_call_table[nr])(regs);
@@ -9873,7 +9880,7 @@ diff --git a/arch/wasm/kernel/vmlinux.lds.S b/arch/wasm/kernel/vmlinux.lds.S
 new file mode 100644
 --- /dev/null
 +++ b/arch/wasm/kernel/vmlinux.lds.S
-@@ -0,0 +1,110 @@
+@@ -0,0 +1,121 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +
 +#include <asm/asm-offsets.h>
@@ -9882,6 +9889,17 @@ new file mode 100644
 +#include <asm/thread_info.h>
 +#include <asm/cache.h>
 +#include <asm/page.h>
++
++/*
++ * 6.18's DATA_MAIN/BSS_MAIN only match .data.<sym>/.bss.<sym> with
++ * LTO/DCE; clang's wasm target emits per-symbol .data.<sym> sections even
++ * without -fdata-sections. Without these, wasm-ld places them as orphans
++ * behind _end (.data.bonus), outside the kernel reservation.
++ */
++#undef DATA_MAIN
++#define DATA_MAIN .data .data.[0-9a-zA-Z_]* .data.rel.* .data..L* .data..compoundliteral* .data.$__unnamed_* .data.$L*
++#undef BSS_MAIN
++#define BSS_MAIN .bss .bss.[0-9a-zA-Z_]* .bss..L* .bss..compoundliteral*
 +
 +/*
 + * The rudimentary linker script support in wasm-ld does not permit a section to
@@ -11096,7 +11114,7 @@ diff --git a/arch/wasm/mm/init.c b/arch/wasm/mm/init.c
 new file mode 100644
 --- /dev/null
 +++ b/arch/wasm/mm/init.c
-@@ -0,0 +1,47 @@
+@@ -0,0 +1,54 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +
 +#include <linux/linkage.h>
@@ -11110,6 +11128,8 @@ new file mode 100644
 +/* init_mm's page table: never holds anything (kernel memory is unmapped). */
 +pgd_t swapper_pg_dir[PTRS_PER_PGD] __page_aligned_bss;
 +
++unsigned long empty_zero_page[PAGE_SIZE / sizeof(unsigned long)] __page_aligned_bss;
++
 +void __init arch_zone_limits_init(unsigned long *max_zone_pfns)
 +{
 +	max_zone_pfns[ZONE_NORMAL] = memory_end >> PAGE_SHIFT;
@@ -11117,6 +11137,11 @@ new file mode 100644
 +
 +void __init paging_init(void)
 +{
++	unsigned long max_zone_pfns[MAX_NR_ZONES] = { 0 };
++
++	/* 6.18 still expects the arch's paging_init() to call free_area_init(). */
++	arch_zone_limits_init(max_zone_pfns);
++	free_area_init(max_zone_pfns);
 +}
 +
 +pgd_t *pgd_alloc(struct mm_struct *mm)
