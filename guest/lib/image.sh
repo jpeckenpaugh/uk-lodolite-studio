@@ -383,13 +383,14 @@ distro_ext4() {
 
 # distro_mke2fs STAGE IMG BLOCKS INODES UUID EPOCH: an ext4 of BLOCKS 4 KiB
 # blocks with the tree of STAGE. Read-only use: no journal, no resize
-# reserve, no orphan file, no reserved blocks. The times come from
+# reserve, no orphan file (5.15+), no metadata_csum_seed (4.3+), no
+# reserved blocks: Linux 3.18 mounts it. The times come from
 # E2FSPROGS_FAKE_TIME (and debugfs, later), the UUID and directory hash seed
 # are fixed: reproducible.
 distro_mke2fs() {
 	rm -f "$2"
 	truncate -s $(($3 * 4096)) "$2"
 	E2FSPROGS_FAKE_TIME=$6 mke2fs -q -F -t ext4 -b 4096 -m 0 -N "$4" -L kwroot -U "$5" \
-		-O ^has_journal,^resize_inode,^orphan_file \
+		-O ^has_journal,^resize_inode,^orphan_file,^metadata_csum_seed \
 		-E "hash_seed=$5,lazy_itable_init=0,root_owner=0:0,nodiscard" -d "$1" "$2"
 }

@@ -160,7 +160,7 @@ with one floor: an image from before kwbox does not boot on a base with it
   connected within 3 s (not in the page: an app would wait for a
   compositor forever). Apps close when the link drops. `wland` fails
   without `/dev/kwshm`.
-- `/usr/lib/kw/rc`: cgroup2, devpts, `/dev/shm`, `/run/lock`, the
+- `/usr/lib/kw/rc`: cgroup2 (when the kernel has it, 4.5+), devpts, `/dev/shm`, `/run/lock`, the
   hostname (`/etc/hostname` unless empty or `localhost`, else
   `unkernel`), binfmt_misc and the WASI format (kwwasi), the console
   user's devices as udev's rules give them (no udev: `/dev/fb*`,
@@ -520,13 +520,11 @@ layer: boot to a prompt 0.25 s (Alpine) and 0.32 s (Debian) from
 
 `vendor/build/disk/kwdata.kwsparse.gz`: an empty ext4 labelled `kwdata`, 4
 GiB, made with `mke2fs -t ext4 -b 4096 -L kwdata -m 0 -J size=8 -E
-lazy_itable_init=0,lazy_journal_init=0,root_owner=0:0,orphan_file_size=32K`
-and common ext4 host defaults (pinned in a generated `mke2fs.conf`),
-checked with `e2fsck -fn`, then encoded by
-`tools/kwsparse.mjs` (554 non-zero blocks, 17 KiB gzipped). The orphan
-file is 8 blocks instead of 256, because the kernel reads it one block at
-a time at every mount; give `orphan_file_size` a unit (a bare number is
-blocks). Reproducible: fixed `-U` and `hash_seed`, and
+lazy_itable_init=0,lazy_journal_init=0,root_owner=0:0` and common ext4 host
+defaults (pinned in a generated `mke2fs.conf`), checked with `e2fsck -fn`,
+then encoded by `tools/kwsparse.mjs`. It leaves out `orphan_file` (5.15+)
+and `metadata_csum_seed` (4.3+): Linux 3.18 rejects both as unknown
+incompatible features. Reproducible: fixed `-U` and `hash_seed`, and
 `E2FSPROGS_FAKE_TIME`/`SOURCE_DATE_EPOCH`. `all` runs it before the
 bundle and goes on with a warning without mke2fs.
 
