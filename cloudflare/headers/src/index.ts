@@ -23,7 +23,11 @@ export default {
 		if (m) {
 			const target = new URL(url);
 			target.searchParams.set("__uk_nocache", crypto.randomUUID());
-			upstream = await fetch(new Request(target, request));
+			const headers = new Headers(request.headers);
+			// The browser may send If-Range with our synthetic ETag; the origin
+			// has a different ETag and would answer 200 (full) instead of 206.
+			headers.delete("if-range");
+			upstream = await fetch(new Request(target, { method: request.method, headers }));
 		} else {
 			upstream = await fetch(request);
 		}
