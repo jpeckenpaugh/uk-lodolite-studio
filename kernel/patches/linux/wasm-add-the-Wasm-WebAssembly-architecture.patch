@@ -180,14 +180,14 @@ Signed-off-by: Pooya Parsa <pooya@pi0.io>
  arch/wasm/include/asm/Kbuild             |   11 +
  arch/wasm/include/asm/asm.h              |   44 +
  arch/wasm/include/asm/atomic.h           |   86 ++
- arch/wasm/include/asm/barrier.h          |   78 ++
+ arch/wasm/include/asm/barrier.h          |   77 ++
  arch/wasm/include/asm/cache.h            |   12 +
  arch/wasm/include/asm/cacheflush.h       |   22 +
  arch/wasm/include/asm/cmpxchg.h          |  111 ++
  arch/wasm/include/asm/current.h          |   29 +
  arch/wasm/include/asm/delay.h            |   30 +
  arch/wasm/include/asm/elf.h              |   71 ++
- arch/wasm/include/asm/entry-common.h     |   35 +
+ arch/wasm/include/asm/entry-common.h     |   39 +
  arch/wasm/include/asm/entry.h            |   24 +
  arch/wasm/include/asm/futex.h            |   70 ++
  arch/wasm/include/asm/hwcap.h            |   25 +
@@ -265,7 +265,7 @@ Signed-off-by: Pooya Parsa <pooya@pi0.io>
  arch/wasm/kernel/time.c                  |  126 +++
  arch/wasm/kernel/traps.c                 |  253 +++++
  arch/wasm/kernel/vmlinux.lds.S           |  121 ++
- arch/wasm/kernel/wait.c                  |  269 +++++
+ arch/wasm/kernel/wait.c                  |  270 +++++
  arch/wasm/kernel/wasi.c                  |  382 +++++++
  arch/wasm/lib/Makefile                   |    4 +
  arch/wasm/lib/delay.c                    |   20 +
@@ -279,7 +279,7 @@ Signed-off-by: Pooya Parsa <pooya@pi0.io>
  drivers/tty/hvc/Makefile                 |    1 +
  drivers/tty/hvc/hvc_wasm.c               |  183 ++++
  scripts/Makefile.clang                   |    1 +
- 106 files changed, 10948 insertions(+)
+ 106 files changed, 10952 insertions(+)
  create mode 100644 arch/wasm/Kbuild
  create mode 100644 arch/wasm/Kconfig
  create mode 100644 arch/wasm/Kconfig.debug
@@ -749,7 +749,7 @@ diff --git a/arch/wasm/include/asm/barrier.h b/arch/wasm/include/asm/barrier.h
 new file mode 100644
 --- /dev/null
 +++ b/arch/wasm/include/asm/barrier.h
-@@ -0,0 +1,78 @@
+@@ -0,0 +1,77 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +
 +#ifndef _ASM_WASM_BARRIER_H
@@ -780,11 +780,10 @@ new file mode 100644
 +#define __smp_load_acquire(p)						\
 +({									\
 +	typeof(p) ___p = (p);						\
-+	__unqual_scalar_typeof(*___p) ___v;				\
-+	compiletime_assert_atomic_type(*___p);				\
-+	___v = __atomic_load_n(						\
++	__unqual_scalar_typeof(*___p) ___v = __atomic_load_n(		\
 +		(const volatile __unqual_scalar_typeof(*___p) *)___p,	\
 +		__ATOMIC_SEQ_CST);					\
++	compiletime_assert_atomic_type(*___p);				\
 +	(typeof(*___p))___v;						\
 +})
 +
@@ -1137,7 +1136,7 @@ diff --git a/arch/wasm/include/asm/entry-common.h b/arch/wasm/include/asm/entry-
 new file mode 100644
 --- /dev/null
 +++ b/arch/wasm/include/asm/entry-common.h
-@@ -0,0 +1,35 @@
+@@ -0,0 +1,39 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +
 +#ifndef _ASM_WASM_ENTRY_COMMON_H
@@ -1153,7 +1152,11 @@ new file mode 100644
 + */
 +void kw_exit_to_user_schedule(void);
 +void kw_exit_to_user_move(void);
-+#define arch_exit_to_user_mode_schedule kw_exit_to_user_schedule
++static __always_inline void arch_exit_to_user_mode_schedule(void)
++{
++	kw_exit_to_user_schedule();
++}
++#define arch_exit_to_user_mode_schedule arch_exit_to_user_mode_schedule
 +
 +/*
 + * An affinity change that excludes the CPU (arch_stay_move()) or a better
@@ -10006,7 +10009,7 @@ diff --git a/arch/wasm/kernel/wait.c b/arch/wasm/kernel/wait.c
 new file mode 100644
 --- /dev/null
 +++ b/arch/wasm/kernel/wait.c
-@@ -0,0 +1,269 @@
+@@ -0,0 +1,270 @@
 +// SPDX-License-Identifier: GPL-2.0-only
 +/*
 + * SMP: how a CPU waits for another. A guest CPU is a host thread that the
@@ -10048,6 +10051,7 @@ new file mode 100644
 +#include <linux/sched.h>
 +#include <linux/smp.h>
 +#include <linux/spinlock.h>
++#include <linux/time64.h>
 +#include <asm/irq.h>
 +#include <asm/wasm.h>
 +
