@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Pooya Parsa <pooya@pi0.io>
+# /etc/hostname of the LibreELEC image (otherwise it links to the kernel's
+# /proc/sys/kernel/hostname, which starts as "(none)"): the kw layer's rc
+# sets the hostname from this file. "unkernel" is unkernel's.

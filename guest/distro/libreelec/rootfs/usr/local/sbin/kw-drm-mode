@@ -1,0 +1,27 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Pooya Parsa <pooya@pi0.io>
+# Seed a mode on the virtio-gpu connector before Kodi starts. Kodi's GBM
+# windowing only accepts a connector whose encoder is already bound (the
+# connector's encoder_id is 0 on a fresh DRM device; the kernel assigns it
+# on the first modeset and keeps it afterwards). With one mode set here,
+# Kodi finds the connector and initializes its DRM backend instead of
+# falling back to off-screen mode (no scanout). libdrm's modetest is in
+# the LibreELEC image; the connector, its preferred mode and the CRTC are
+# read from the device, not assumed.
+
+conn_mode=$(modetest -M virtio_gpu -c </dev/null 2>/dev/null | awk '
+	/^Connectors:/ { list = 1; next }
+	list && $3 == "connected" && conn == "" { conn = $1 }
+	list && $1 == "#0" && mode == "" { mode = $2 }
+	END { if (conn != "" && mode != "") print conn, mode }
+')
+[ -n "$conn_mode" ] || exit 0
+conn=${conn_mode%% *}
+mode=${conn_mode#* }
+crtc=$(modetest -M virtio_gpu -p </dev/null 2>/dev/null | awk '
+	/^CRTCs:/ { list = 1; next }
+	list && $1 ~ /^[0-9]+$/ { print $1; exit }
+')
+[ -n "$crtc" ] || exit 0
+modetest -M virtio_gpu -s "$conn@$crtc:$mode" </dev/null >/dev/null 2>&1 || exit 0

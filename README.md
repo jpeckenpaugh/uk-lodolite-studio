@@ -16,7 +16,7 @@ unkernel is Linux 7.x built as a single wasm module with a real MMU. The
 kernel (syscalls, scheduler, memory management, ext4, TCP/IP) is compiled
 code, not emulated, so programs get Linux's own behavior down to the edge
 cases. Only user programs are emulated: unmodified aarch64 (arm64) Linux
-binaries, so Alpine and Debian packages run as they are.
+binaries, so Alpine and Debian packages and LibreELEC's Kodi run as they are.
 
 [Open a page](#-try-it-in-the-browser) and you have a Linux machine with a
 shell, a package manager, a persistent disk, internet access, and a screen
@@ -102,7 +102,8 @@ overlayfs, behaves as it does on a server, because it runs the same code.
 - **Run real runtimes and tools**: Node and npm, Python, OpenSSL, curl and
   `wget`, straight from the distribution. Debian 13 boots the same way as
   Alpine (`--distro debian`), with apt. x86-64 and i386 binaries run too,
-  through box64 on Debian and qemu-user on Alpine.
+  through box64 on Debian and qemu-user on Alpine. LibreELEC 12
+  (`--distro libreelec`) runs Kodi 21 on its GBM/EGL stack.
 - **Run desktop apps on the GPU** (Debian, in the browser): Wayland and X11
   apps open as windows of the page, such as Firefox, Chromium, Zed and Xfce.
   The guest's Mesa renders on the page's WebGL2 and its Vulkan on WebGPU,
@@ -1072,8 +1073,9 @@ Thanks to:
   [Mesa](https://mesa3d.org/), for guest GL: Mesa's virgl driver in the
   guest, and virglrenderer compiled to wasm with
   [Emscripten](https://emscripten.org/), rendering on WebGL2 in the page.
-- [Alpine Linux](https://alpinelinux.org/) and
-  [Debian](https://www.debian.org/), the distributions it boots, packed with
+- [Alpine Linux](https://alpinelinux.org/),
+  [Debian](https://www.debian.org/) and
+  [LibreELEC](https://libreelec.tv/), the distributions it boots, packed with
   [erofs-utils](https://git.kernel.org/pub/scm/linux/kernel/git/xiang/erofs-utils.git),
   [LZ4](https://github.com/lz4/lz4) and [Zstandard](https://github.com/facebook/zstd).
 - [wland](https://github.com/pithings/wland), the Wayland compositor that

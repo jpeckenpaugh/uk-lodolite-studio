@@ -4,9 +4,9 @@
 # Set up unkernel from a fresh clone: check prerequisites, then build
 # everything (kwemu, patched wasm-ld, the UP and SMP kernels + their
 # 32-bit-memory variants, the data disk template, the base initramfs and
-# the bundle unkernel.wasm with the patch to the SMP kernel, the Alpine
-# and Debian images with distros.json; guest Vulkan's translator where
-# cargo can target wasm32). The browser page (web/)
+# the bundle unkernel.wasm with the patch to the SMP kernel, the Alpine,
+# Debian and LibreELEC images with distros.json; guest Vulkan's translator
+# where cargo can target wasm32). The browser page (web/)
 # needs its npm dependencies, which this script does not install: run
 # pnpm install, then pnpm dev.
 #
@@ -58,6 +58,8 @@ pkg() {
 	xz) case "$1" in apt-get) echo xz-utils ;; *) echo xz ;; esac ;;
 	sha256sum) echo coreutils ;;
 	mke2fs | debugfs | e2fsck) echo e2fsprogs ;;
+	unsquashfs) echo squashfs-tools ;;
+	dpkg-deb) echo dpkg ;;
 	*) echo "$2" ;;
 	esac
 }
@@ -140,6 +142,11 @@ check() {
 	done
 	for t in mke2fs debugfs e2fsck; do
 		tool "$t" "e2fsprogs >= 1.43" && note "$t" ok
+	done
+	# unsquashfs extracts LibreELEC's SYSTEM SquashFS and dpkg-deb its
+	# pinned Debian Mesa overlay (guest/distro/libreelec/build.sh).
+	for t in unsquashfs dpkg-deb; do
+		tool "$t" && note "$t" ok
 	done
 	# patch applies erofs-utils' patches (guest/tools/erofs-utils.sh); perl runs
 	# in the kernel build.

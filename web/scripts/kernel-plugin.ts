@@ -39,6 +39,13 @@ import { GL_FILES, VK_FILE, baseSplit, pageSource, rescanImages, scanImages, ser
 /** vendor/kernels/<id>/: optional multi-kernel catalog for the local chooser (dev server only). */
 const CATALOG_DIR = path.resolve(import.meta.dirname, "../../vendor/kernels");
 
+/** CatalogDistro label */
+const CATALOG_DISTRO_LABELS: Readonly<Record<string, string>> = {
+	alpine: "Alpine 3.24",
+	debian: "Debian 13",
+	libreelec: "LibreELEC 12 (Kodi)",
+};
+
 interface CatalogDistro { name: string; label: string; url: string; size: number; imageId?: string }
 interface CatalogKernel { id: string; label: string; status: string; note: string; defaultDistro: string; up: string; smp: string | null; distros: CatalogDistro[] }
 
@@ -73,13 +80,13 @@ async function loadCatalog(dev: boolean): Promise<CatalogKernel[]> {
 					const st = await stat(path.join(ddir, f));
 					const name = f.replace(/\.(erofs|ext4)$/, "");
 					const e = index.distros?.find((d) => d.file === f || d.name === name);
-					const label = name === "alpine" ? "Alpine 3.24" : name === "debian" ? "Debian 13" : name;
+					const label = CATALOG_DISTRO_LABELS[name] ?? name;
 					distros.push({ name, label, url: `/kernels/${id}/distro/${f}`, size: st.size, ...(e?.image ? { imageId: e.image } : {}) });
 				}
 			}
 		} else {
 			for (const d of await scanImages(ddir)) {
-				const label = d.name === "alpine" ? "Alpine 3.24" : d.name === "debian" ? "Debian 13" : d.name;
+				const label = CATALOG_DISTRO_LABELS[d.name] ?? d.name;
 				distros.push({ name: d.name, label, url: `/kernels/${id}/distro/${servedName(d)}`, size: d.size, ...(d.imageId ? { imageId: d.imageId } : {}) });
 			}
 		}

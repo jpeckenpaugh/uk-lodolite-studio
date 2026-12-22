@@ -44,6 +44,14 @@ jobs:
           cp /tmp/package/dist/unkernel.wasm vendor/build/bundle/unkernel.wasm
           curl -fsSL "$BASE/alpine.erofs"     -o vendor/build/distro/alpine.erofs
           curl -fsSL "$BASE/debian.erofs"     -o vendor/build/distro/debian.erofs
+          # LibreELEC (Kodi) while the release carries it; an older release's
+          # page still builds, with the start menu listing Alpine and Debian.
+          if curl -fsSL "$BASE/libreelec.erofs" -o vendor/build/distro/libreelec.erofs; then
+            echo "including libreelec.erofs (Kodi)"
+          else
+            rm -f vendor/build/distro/libreelec.erofs
+            echo "::warning::release $TAG has no libreelec.erofs; the start menu omits Kodi until the next release"
+          fi
           curl -fsSL "$BASE/distros.json"     -o vendor/build/distro/distros.json
           curl -fsSL "$BASE/virgl.mjs"        -o vendor/build/gl-wasm/virgl.mjs
           curl -fsSL "$BASE/virgl.wasm"       -o vendor/build/gl-wasm/virgl.wasm
@@ -54,6 +62,7 @@ jobs:
                    vendor/kernels/linux-6.18/bundle vendor/kernels/linux-6.18/distro
           cp /tmp/package/dist/unkernel.wasm vendor/kernels/linux-7.3/bundle/unkernel.wasm
           cp vendor/build/distro/alpine.erofs vendor/build/distro/debian.erofs vendor/build/distro/distros.json vendor/kernels/linux-7.3/distro/
+          [ ! -f vendor/build/distro/libreelec.erofs ] || cp vendor/build/distro/libreelec.erofs vendor/kernels/linux-7.3/distro/
           cat > vendor/kernels/linux-7.3/meta.json <<'EOF'
           {"id":"linux-7.3","label":"Linux 7.3.8","status":"stable","note":"Upstream kernel. Debian 13, Alpine 3.24 or the base shell.","defaultDistro":"debian"}
           EOF
