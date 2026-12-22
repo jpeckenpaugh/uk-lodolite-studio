@@ -96,12 +96,12 @@ async function loadCatalog(dev: boolean): Promise<CatalogKernel[]> {
 			up, smp, distros,
 		});
 	}
-	// Stable kernels first, then newest version first (the chooser preselects the first stable one).
+	// Newest kernel version first (the chooser lists and preselects in this order).
 	const kernelVersion = (label: string): number => {
 		const m = /(\d+)(?:\.(\d+))?/.exec(label);
 		return m ? Number(m[1]) * 1_000_000 + Number(m[2] ?? 0) : 0;
 	};
-	return out.sort((a, b) => Number(a.status !== "stable") - Number(b.status !== "stable") || kernelVersion(b.label) - kernelVersion(a.label));
+	return out.sort((a, b) => kernelVersion(b.label) - kernelVersion(a.label) || a.label.localeCompare(b.label));
 }
 
 /** Dev server: /kernels/<id>/distro/<file> for the catalog's images (Range, ETag, isolation headers). */

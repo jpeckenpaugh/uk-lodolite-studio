@@ -14,6 +14,12 @@ interface CatalogKernel {
 	distros: CatalogDistro[];
 }
 
+/** Kernel version from a catalog label ("Linux 7.3.8", "Linux 6.18.70"): newer first. */
+const kernelVersion = (label: string): number => {
+	const m = /(\d+)(?:\.(\d+))?/.exec(label);
+	return m ? Number(m[1]) * 1_000_000 + Number(m[2] ?? 0) : 0;
+};
+
 const CSS = `
 #kw-choose{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:24px;
   background:radial-gradient(circle at 30% 20%,#1b2b4a 0,#0b1018 55%,#05070b 100%);color:#e8edf5;
@@ -33,6 +39,8 @@ const CSS = `
 #kw-choose .badge.exp{background:#f5a5242a;color:#ffc46b}
 #kw-choose .card .note{color:#a9b8cc;font-size:12.5px;min-height:36px}
 #kw-choose .card .meta{color:#7f90a8;font-size:11.5px;margin-top:8px}
+#kw-choose .card .card-distros{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+#kw-choose .card .card-distro{font-size:11.5px;color:#dbe6f5;background:#ffffff10;border:1px solid #ffffff1a;border-radius:999px;padding:2px 9px}
 #kw-choose .distros{margin-top:18px}
 #kw-choose .distros .label{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:#8fa1ba;margin-bottom:8px}
 #kw-choose .chips{display:flex;flex-wrap:wrap;gap:8px}
@@ -53,8 +61,9 @@ export function showChooser(catalog: readonly CatalogKernel[], params: URLSearch
 	const style = document.createElement("style");
 	style.textContent = CSS;
 	document.head.append(style);
+	const kernels = [...catalog].sort((a, b) => kernelVersion(b.label) - kernelVersion(a.label) || a.label.localeCompare(b.label));
 	const wanted = params.get("kernel");
-	let kernel = catalog.find((k) => k.id === wanted) ?? catalog.find((k) => k.status === "stable") ?? catalog[0]!;
+	let kernel = kernels.find((k) => k.id === wanted) ?? kernels[0]!;
 	const defaultDistro = (k: CatalogKernel) => (k.distros.some((d) => d.name === k.defaultDistro) ? k.defaultDistro : k.distros[0]?.name ?? "none");
 	const wantedDistro = params.get("distro");
 	let distro = kernel.distros.some((d) => d.name === wantedDistro) ? wantedDistro! : defaultDistro(kernel);
@@ -81,21 +90,35 @@ export function showChooser(catalog: readonly CatalogKernel[], params: URLSearch
 
 	const render = (): void => {
 		kernelsEl.innerHTML = "";
-		for (const k of catalog) {
+		for (const k of kernels) {
 			const btn = document.createElement("button");
 			btn.type = "button";
 			btn.className = "card";
 			btn.setAttribute("aria-pressed", String(k.id === kernel.id));
-			const distroNames = k.distros.map((d) => d.label).join(", ") || "base shell";
 			btn.innerHTML = `<div class="top"><span class="name"></span><span class="badge"></span></div>
 				<div class="note"></div>
+				<div class="card-distros"></div>
 				<div class="meta"></div>`;
 			btn.querySelector(".name")!.textContent = k.label;
 			const badge = btn.querySelector<HTMLSpanElement>(".badge")!;
 			badge.textContent = k.status;
 			if (k.status !== "stable") badge.classList.add("exp");
 			btn.querySelector(".note")!.textContent = k.note;
-			btn.querySelector(".meta")!.textContent = `${distroNames} · ${k.smp ? "UP + SMP" : "UP only"}`;
+			const distrosRow = btn.querySelector<HTMLDivElement>(".card-distros")!;
+			if (k.distros.length) {
+				for (const d of k.distros) {
+					const tag = document.createElement("span");
+					tag.className = "card-distro";
+					tag.textContent = d.label;
+					distrosRow.append(tag);
+				}
+			} else {
+				const tag = document.createElement("span");
+				tag.className = "card-distro";
+				tag.textContent = "base shell";
+				distrosRow.append(tag);
+			}
+			btn.querySelector(".meta")!.textContent = k.smp ? "UP + SMP" : "UP only";
 			btn.addEventListener("click", () => {
 				kernel = k;
 				if (!k.distros.some((d) => d.name === distro)) distro = defaultDistro(k);
