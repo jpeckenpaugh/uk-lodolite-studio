@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: unkernel <unkernel@localhost>
+Date: Tue, 22 Dec 2026 06:52:44 -0500
+Subject: [PATCH] wasm: keep noreturn callers quiet after cpu_startup_entry
+
+---
+ arch/wasm/kernel/park.c | 2 ++
+ arch/wasm/kernel/smp.c  | 1 +
+ 2 files changed, 3 insertions(+)
+
+diff --git a/arch/wasm/kernel/park.c b/arch/wasm/kernel/park.c
+--- a/arch/wasm/kernel/park.c
++++ b/arch/wasm/kernel/park.c
+@@ -1014,6 +1014,7 @@ static void __noreturn kw_park_restart_idle(void)
+ 	local_irq_enable();
+ 	tick_nohz_idle_exit();
+ 	cpu_startup_entry(CPUHP_ONLINE);
++	BUG();
+ }
+ 
+ void __noreturn kw_park_cpu_resume(unsigned int cpu)
+@@ -1087,6 +1088,7 @@ asmlinkage void __noreturn __kw_resume(void)
+ 	WRITE_ONCE(kw_park_restored, 1);
+ 	kw_unpark(kw_parkd);
+ 	cpu_startup_entry(CPUHP_ONLINE);
++	BUG();
+ }
+ 
+ static void kw_park_wait_cpus(void)
+diff --git a/arch/wasm/kernel/smp.c b/arch/wasm/kernel/smp.c
+--- a/arch/wasm/kernel/smp.c
++++ b/arch/wasm/kernel/smp.c
+@@ -223,6 +223,7 @@ asmlinkage void __noreturn kw_secondary_start(void)
+ 
+ 	local_irq_enable();
+ 	cpu_startup_entry(CPUHP_AP_ONLINE_IDLE);
++	BUG();
+ }
+ 
+ #ifdef CONFIG_KW_PARK

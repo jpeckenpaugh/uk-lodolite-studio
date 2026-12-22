@@ -41,17 +41,17 @@ wakeup from another CPU, as wake_affine_idle() would, else an idle CPU).
 Nothing interrupts a sleeper: the task finishes its system call where
 it slept, and only then may move.
 ---
- include/linux/irq-entry-common.h |  22 +++
- include/linux/sched.h            |  23 +++
- init/Kconfig                     |  22 +++
- kernel/entry/common.c            |   2 +-
- kernel/sched/core.c              | 234 ++++++++++++++++++++++++++++++-
- 5 files changed, 298 insertions(+), 5 deletions(-)
+ include/linux/entry-common.h |  22 ++++
+ include/linux/sched.h        |  23 ++++
+ init/Kconfig                 |  22 ++++
+ kernel/entry/common.c        |   2 +-
+ kernel/sched/core.c          | 226 ++++++++++++++++++++++++++++++++++-
+ 5 files changed, 289 insertions(+), 6 deletions(-)
 
-diff --git a/include/linux/irq-entry-common.h b/include/linux/irq-entry-common.h
---- a/include/linux/irq-entry-common.h
-+++ b/include/linux/irq-entry-common.h
-@@ -149,6 +149,28 @@ static inline void arch_exit_to_user_mode_work(struct pt_regs *regs,
+diff --git a/include/linux/entry-common.h b/include/linux/entry-common.h
+--- a/include/linux/entry-common.h
++++ b/include/linux/entry-common.h
+@@ -232,6 +232,28 @@ static inline void arch_exit_to_user_mode_work(struct pt_regs *regs,
  }
  #endif
  
@@ -83,9 +83,9 @@ diff --git a/include/linux/irq-entry-common.h b/include/linux/irq-entry-common.h
 diff --git a/include/linux/sched.h b/include/linux/sched.h
 --- a/include/linux/sched.h
 +++ b/include/linux/sched.h
-@@ -1897,6 +1897,29 @@ extern int dl_task_check_affinity(struct task_struct *p, const struct cpumask *m
- extern void force_compatible_cpus_allowed_ptr(struct task_struct *p);
- extern void relax_compatible_cpus_allowed_ptr(struct task_struct *p);
+@@ -1844,6 +1844,29 @@ static inline int dl_task_check_affinity(struct task_struct *p, const struct cpu
+ }
+ #endif
  
 +#ifdef CONFIG_ARCH_TASKS_STAY_ON_CPU
 +/* Tasks held on their CPU by their stack (init/Kconfig, ARCH_TASKS_STAY_ON_CPU). */
@@ -116,7 +116,7 @@ diff --git a/include/linux/sched.h b/include/linux/sched.h
 diff --git a/init/Kconfig b/init/Kconfig
 --- a/init/Kconfig
 +++ b/init/Kconfig
-@@ -928,6 +928,27 @@ endmenu
+@@ -881,6 +881,27 @@ endmenu
  config ARCH_SUPPORTS_NUMA_BALANCING
  	bool
  
@@ -144,7 +144,7 @@ diff --git a/init/Kconfig b/init/Kconfig
  #
  # For architectures that prefer to flush all TLBs after a number of pages
  # are unmapped instead of sending one IPI per page to flush. The architecture
-@@ -935,6 +956,7 @@ config ARCH_SUPPORTS_NUMA_BALANCING
+@@ -888,6 +909,7 @@ config ARCH_SUPPORTS_NUMA_BALANCING
  # written after the unmap. Details are in mm/rmap.c near the check for
  # should_defer_flush. The architecture should also consider if the full flush
  # and the refill costs are offset by the savings of sending fewer IPIs.
@@ -155,10 +155,10 @@ diff --git a/init/Kconfig b/init/Kconfig
 diff --git a/kernel/entry/common.c b/kernel/entry/common.c
 --- a/kernel/entry/common.c
 +++ b/kernel/entry/common.c
-@@ -28,7 +28,7 @@ __always_inline unsigned long exit_to_user_mode_loop(struct pt_regs *regs,
+@@ -169,7 +169,7 @@ static unsigned long exit_to_user_mode_loop(struct pt_regs *regs,
  		local_irq_enable_exit_to_user(ti_work);
  
- 		if (ti_work & (_TIF_NEED_RESCHED | _TIF_NEED_RESCHED_LAZY))
+ 		if (ti_work & _TIF_NEED_RESCHED)
 -			schedule();
 +			arch_exit_to_user_mode_schedule();
  
@@ -167,7 +167,7 @@ diff --git a/kernel/entry/common.c b/kernel/entry/common.c
 diff --git a/kernel/sched/core.c b/kernel/sched/core.c
 --- a/kernel/sched/core.c
 +++ b/kernel/sched/core.c
-@@ -2582,8 +2582,12 @@ static int migration_cpu_stop(void *data)
+@@ -2346,8 +2346,12 @@ static int migration_cpu_stop(void *data)
  	 * we're holding p->pi_lock.
  	 */
  	if (task_rq(p) == rq) {
@@ -181,7 +181,7 @@ diff --git a/kernel/sched/core.c b/kernel/sched/core.c
  
  		if (pending) {
  			p->migration_pending = NULL;
-@@ -2693,6 +2697,113 @@ int push_cpu_stop(void *arg)
+@@ -2457,6 +2461,110 @@ int push_cpu_stop(void *arg)
  	return 0;
  }
  
@@ -209,10 +209,6 @@ diff --git a/kernel/sched/core.c b/kernel/sched/core.c
 +bool sched_stay_release(int dest)
 +{
 +	struct task_struct *p = current;
-+	struct affinity_context ac = {
-+		.new_mask  = &p->cpus_mask,
-+		.flags     = SCA_MIGRATE_ENABLE,
-+	};
 +	struct set_affinity_pending *pending, *complete = NULL;
 +	struct task_struct *push_task = NULL;
 +	struct migration_arg *arg = NULL;
@@ -224,7 +220,7 @@ diff --git a/kernel/sched/core.c b/kernel/sched/core.c
 +	if (WARN_ON_ONCE(p->migration_disabled != 1))
 +		return false;
 +
-+	guard(preempt)();
++	preempt_disable();
 +	cpu = smp_processor_id();
 +	/*
 +	 * Unlocked: an affinity change that races with this check still sees
@@ -239,7 +235,7 @@ diff --git a/kernel/sched/core.c b/kernel/sched/core.c
 +	rq = task_rq_lock(p, &rf);
 +	update_rq_clock(rq);
 +	if (p->cpus_ptr != &p->cpus_mask)
-+		__do_set_cpus_allowed(p, &ac);
++		__do_set_cpus_allowed(p, &p->cpus_mask, SCA_MIGRATE_ENABLE);
 +	pending = p->migration_pending;
 +	if (cpumask_test_cpu(cpu, &p->cpus_mask)) {
 +		if ((p->migration_flags & MDF_PUSH) && !rq->push_busy) {
@@ -253,7 +249,7 @@ diff --git a/kernel/sched/core.c b/kernel/sched/core.c
 +			   cpumask_test_cpu(dest, &p->cpus_mask) && cpu_active(dest)) {
 +			/* A better CPU (sched_exec(), a wakeup): move there. */
 +			arg = this_cpu_ptr(&stay_move_arg);
-+			*arg = (struct migration_arg) { .task = p, .dest_cpu = dest };
++			*arg = (struct migration_arg) { .task = p, .dest_cpu = dest, .pending = NULL };
 +			work = this_cpu_ptr(&stay_move_work);
 +		}
 +	} else if (pending) {
@@ -266,11 +262,11 @@ diff --git a/kernel/sched/core.c b/kernel/sched/core.c
 +		p->migration_flags &= ~MDF_PUSH;
 +	} else {
 +		/* Recorded while it was held, with nobody waiting. */
-+		int dest = cpumask_any_and_distribute(cpu_active_mask, &p->cpus_mask);
++		int stay_dest = cpumask_any_and_distribute(cpu_active_mask, &p->cpus_mask);
 +
-+		if (dest < nr_cpu_ids) {
++		if (stay_dest < nr_cpu_ids) {
 +			arg = this_cpu_ptr(&stay_move_arg);
-+			*arg = (struct migration_arg) { .task = p, .dest_cpu = dest };
++			*arg = (struct migration_arg) { .task = p, .dest_cpu = stay_dest, .pending = NULL };
 +			work = this_cpu_ptr(&stay_move_work);
 +		}
 +		p->migration_flags &= ~MDF_PUSH;
@@ -287,6 +283,7 @@ diff --git a/kernel/sched/core.c b/kernel/sched/core.c
 +	barrier();
 +	p->migration_disabled = 0;
 +	this_rq()->nr_pinned--;
++	preempt_enable();
 +	return true;
 +}
 +#endif
@@ -295,24 +292,24 @@ diff --git a/kernel/sched/core.c b/kernel/sched/core.c
  /*
   * sched_class::set_cpus_allowed must do the below, but is not required to
   * actually call this function.
-@@ -3083,6 +3194,7 @@ static int __set_cpus_allowed_ptr_locked(struct task_struct *p,
- 	const struct cpumask *cpu_allowed_mask = task_cpu_possible_mask(p);
+@@ -2812,6 +2920,7 @@ static int __set_cpus_allowed_ptr_locked(struct task_struct *p,
  	const struct cpumask *cpu_valid_mask = cpu_active_mask;
  	bool kthread = p->flags & PF_KTHREAD;
+ 	struct cpumask *user_mask = NULL;
 +	bool stay = false;
  	unsigned int dest_cpu;
  	int ret = 0;
  
-@@ -3123,9 +3235,22 @@ static int __set_cpus_allowed_ptr_locked(struct task_struct *p,
+@@ -2849,9 +2958,22 @@ static int __set_cpus_allowed_ptr_locked(struct task_struct *p,
+ 		if (cpumask_equal(&p->cpus_mask, new_mask))
  			goto out;
- 		}
  
 -		if (WARN_ON_ONCE(p == current &&
 -				 is_migration_disabled(p) &&
--				 !cpumask_test_cpu(task_cpu(p), ctx->new_mask))) {
+-				 !cpumask_test_cpu(task_cpu(p), new_mask))) {
 +		if (IS_ENABLED(CONFIG_ARCH_TASKS_STAY_ON_CPU) &&
 +		    is_migration_disabled(p) &&
-+		    !cpumask_test_cpu(task_cpu(p), ctx->new_mask)) {
++		    !cpumask_test_cpu(task_cpu(p), new_mask)) {
 +			/*
 +			 * Held on its CPU by its stack (sched_stay_release()).
 +			 * A user task moves on its way back to user mode, a
@@ -325,13 +322,13 @@ diff --git a/kernel/sched/core.c b/kernel/sched/core.c
 +			stay = true;
 +		} else if (WARN_ON_ONCE(p == current &&
 +					is_migration_disabled(p) &&
-+					!cpumask_test_cpu(task_cpu(p), ctx->new_mask))) {
++					!cpumask_test_cpu(task_cpu(p), new_mask))) {
  			ret = -EBUSY;
  			goto out;
  		}
-@@ -3144,6 +3269,21 @@ static int __set_cpus_allowed_ptr_locked(struct task_struct *p,
- 
- 	__do_set_cpus_allowed(p, ctx);
+@@ -2873,6 +2995,23 @@ static int __set_cpus_allowed_ptr_locked(struct task_struct *p,
+ 	if (flags & SCA_USER)
+ 		user_mask = clear_user_cpus_ptr(p);
  
 +	if (stay) {
 +		/*
@@ -345,13 +342,15 @@ diff --git a/kernel/sched/core.c b/kernel/sched/core.c
 +		if (pending)
 +			pending->arg.dest_cpu = dest_cpu;
 +		arch_stay_move(p);
++		kfree(user_mask);
++		ret = 0;
 +		goto out;
 +	}
 +
- 	return affine_move_task(rq, p, rf, dest_cpu, ctx->flags);
+ 	ret = affine_move_task(rq, p, rf, dest_cpu, flags);
  
- out:
-@@ -3582,6 +3722,42 @@ static int select_fallback_rq(int cpu, struct task_struct *p)
+ 	kfree(user_mask);
+@@ -3440,6 +3579,42 @@ static int select_fallback_rq(int cpu, struct task_struct *p)
  	return dest_cpu;
  }
  
@@ -394,18 +393,22 @@ diff --git a/kernel/sched/core.c b/kernel/sched/core.c
  /*
   * The caller (fork, wakeup) owns p->pi_lock, ->cpus_ptr is stable.
   */
-@@ -3595,6 +3771,10 @@ int select_task_rq(struct task_struct *p, int cpu, int *wake_flags)
- 		*wake_flags |= WF_RQ_SELECTED;
- 	} else {
+@@ -3450,8 +3625,13 @@ int select_task_rq(struct task_struct *p, int cpu, int wake_flags)
+ 
+ 	if (p->nr_cpus_allowed > 1 && !is_migration_disabled(p))
+ 		cpu = p->sched_class->select_task_rq(p, cpu, wake_flags);
+-	else
++	else {
  		cpu = cpumask_any(p->cpus_ptr);
 +#ifdef CONFIG_ARCH_TASKS_STAY_ON_CPU
 +		if (is_migration_disabled(p))
-+			stay_wake_target(p, cpu, *wake_flags);
++			stay_wake_target(p, cpu, wake_flags);
 +#endif
- 	}
++	}
  
  	/*
-@@ -5295,6 +5475,24 @@ asmlinkage __visible void schedule_tail(struct task_struct *prev)
+ 	 * In order not to call set_task_cpu() on a blocking task we need
+@@ -4991,6 +5171,23 @@ asmlinkage __visible void schedule_tail(struct task_struct *prev)
  	calculate_sigpending();
  }
  
@@ -422,7 +425,6 @@ diff --git a/kernel/sched/core.c b/kernel/sched/core.c
 +	__releases(__rq_lockp(this_rq()))
 +{
 +	finish_task_switch(prev);
-+	trace_sched_exit_tp(true);
 +	preempt_enable();
 +}
 +#endif
@@ -430,45 +432,36 @@ diff --git a/kernel/sched/core.c b/kernel/sched/core.c
  /*
   * context_switch - switch to the new MM and the new thread's register state.
   */
-@@ -5474,6 +5672,27 @@ void sched_exec(void)
- 	struct migration_arg arg;
+@@ -5162,6 +5359,18 @@ void sched_exec(void)
+ 	unsigned long flags;
  	int dest_cpu;
  
 +#ifdef CONFIG_ARCH_TASKS_STAY_ON_CPU
-+	/*
-+	 * Held by its stack: cpus_ptr has been this CPU since the task last
-+	 * switched out. Give it its own mask, as it had at its first run, so
-+	 * that the choice below sees every allowed CPU.
-+	 */
 +	if (is_migration_disabled(p) && p->cpus_ptr != &p->cpus_mask) {
-+		struct affinity_context ac = {
-+			.new_mask  = &p->cpus_mask,
-+			.flags     = SCA_MIGRATE_ENABLE,
-+		};
 +		struct rq_flags rf;
 +		struct rq *rq;
 +
 +		rq = task_rq_lock(p, &rf);
 +		update_rq_clock(rq);
 +		if (p->cpus_ptr != &p->cpus_mask)
-+			__do_set_cpus_allowed(p, &ac);
++			__do_set_cpus_allowed(p, &p->cpus_mask, SCA_MIGRATE_ENABLE);
 +		task_rq_unlock(rq, p, &rf);
 +	}
 +#endif
- 	scoped_guard (raw_spinlock_irqsave, &p->pi_lock) {
- 		dest_cpu = p->sched_class->select_task_rq(p, task_cpu(p), WF_EXEC);
- 		if (dest_cpu == smp_processor_id())
-@@ -5484,6 +5703,13 @@ void sched_exec(void)
+ 	raw_spin_lock_irqsave(&p->pi_lock, flags);
+ 	dest_cpu = p->sched_class->select_task_rq(p, task_cpu(p), WF_EXEC);
+ 	if (dest_cpu == smp_processor_id())
+@@ -5170,6 +5379,13 @@ void sched_exec(void)
+ 	if (likely(cpu_active(dest_cpu))) {
+ 		struct migration_arg arg = { p, dest_cpu };
  
- 		arg = (struct migration_arg){ p, dest_cpu };
- 	}
 +#ifdef CONFIG_ARCH_TASKS_STAY_ON_CPU
-+	/* The stopper cannot move it; the arch can, on its way to user mode. */
-+	if (is_migration_disabled(p)) {
-+		arch_stay_move_to(p, dest_cpu);
-+		return;
-+	}
++		if (is_migration_disabled(p)) {
++			raw_spin_unlock_irqrestore(&p->pi_lock, flags);
++			arch_stay_move_to(p, dest_cpu);
++			return;
++		}
 +#endif
- 	stop_one_cpu(task_cpu(p), migration_cpu_stop, &arg);
- }
- 
+ 		raw_spin_unlock_irqrestore(&p->pi_lock, flags);
+ 		stop_one_cpu(task_cpu(p), migration_cpu_stop, &arg);
+ 		return;

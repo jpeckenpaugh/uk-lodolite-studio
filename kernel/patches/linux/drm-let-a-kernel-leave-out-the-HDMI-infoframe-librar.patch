@@ -16,9 +16,9 @@ under EXPERT, and let both helpers return -EINVAL without HDMI, which
 also drops their calls into it. Drivers with HDMI outputs need it and
 should select HDMI themselves before they can be built without it.
 ---
- drivers/gpu/drm/Kconfig    | 14 +++++++++++++-
+ drivers/gpu/drm/Kconfig    | 15 ++++++++++++++-
  drivers/gpu/drm/drm_edid.c |  4 ++--
- 2 files changed, 15 insertions(+), 3 deletions(-)
+ 2 files changed, 16 insertions(+), 3 deletions(-)
 
 diff --git a/drivers/gpu/drm/Kconfig b/drivers/gpu/drm/Kconfig
 --- a/drivers/gpu/drm/Kconfig
@@ -29,10 +29,18 @@ diff --git a/drivers/gpu/drm/Kconfig b/drivers/gpu/drm/Kconfig
  	select DRM_PANEL_ORIENTATION_QUIRKS
 -	select HDMI
 +	select HDMI if DRM_HDMI_INFOFRAMES
+ 	select FB_CMDLINE
  	select I2C if DRM_DDC
- 	select DMA_SHARED_BUFFER
- 	select SYNC_FILE
-@@ -53,6 +53,18 @@ config DRM_DDC
+ 	select I2C_ALGOBIT if DRM_DDC
+@@ -78,6 +78,7 @@ config DRM_DEBUG_SELFTEST
+ 	  developers working on DRM and associated drivers.
+ 
+ 	  If in doubt, say "N".
++
+ config DRM_DDC
+ 	bool "Read EDIDs over I2C (DDC)" if EXPERT
+ 	depends on DRM
+@@ -89,6 +90,18 @@ config DRM_DDC
  	  otherwise without selecting it, such as one with virtio-gpu
  	  alone, which gets the EDID from the device.
  
@@ -54,7 +62,7 @@ diff --git a/drivers/gpu/drm/Kconfig b/drivers/gpu/drm/Kconfig
 diff --git a/drivers/gpu/drm/drm_edid.c b/drivers/gpu/drm/drm_edid.c
 --- a/drivers/gpu/drm/drm_edid.c
 +++ b/drivers/gpu/drm/drm_edid.c
-@@ -7298,7 +7298,7 @@ drm_hdmi_avi_infoframe_from_display_mode(struct hdmi_avi_infoframe *frame,
+@@ -5643,7 +5643,7 @@ drm_hdmi_avi_infoframe_from_display_mode(struct hdmi_avi_infoframe *frame,
  	enum hdmi_picture_aspect picture_aspect;
  	u8 vic, hdmi_vic;
  
@@ -63,7 +71,7 @@ diff --git a/drivers/gpu/drm/drm_edid.c b/drivers/gpu/drm/drm_edid.c
  		return -EINVAL;
  
  	hdmi_avi_infoframe_init(frame);
-@@ -7467,7 +7467,7 @@ drm_hdmi_vendor_infoframe_from_display_mode(struct hdmi_vendor_infoframe *frame,
+@@ -5899,7 +5899,7 @@ drm_hdmi_vendor_infoframe_from_display_mode(struct hdmi_vendor_infoframe *frame,
  		connector->display_info.has_hdmi_infoframe : false;
  	int err;
  

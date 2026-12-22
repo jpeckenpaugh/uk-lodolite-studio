@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Pooya Parsa <pooya@pi0.io>
+# What a boot of the libreelec image to the console's prompt plus a first exec
+# reads, in that order: these files come first in libreelec.erofs, and the SDK
+# fetches them ahead in one request (guest/lib/image.sh). Recorded by
+# KW_DISTRO_TRACE=1 guest/build.sh distro libreelec; do not edit by hand.
+etc/bindresvport.blacklist
+etc/e2scrub.conf
+etc/ethertypes
+etc/gai.conf
+etc/group
+etc/host.conf
+etc/hostname
+etc/inittab
+etc/inputrc
+etc/irman.conf
+etc/issue
+etc/mke2fs.conf
+etc/nanorc
+etc/netconfig
+etc/nsswitch.conf
+etc/os-release
+etc/passwd
+etc/profile
+etc/profile.d/00-addons.conf
+etc/profile.d/10-locale.conf
+etc/profile.d/52-nano.conf
+etc/profile.d/90-systemd.conf
+etc/profile.d/98-busybox.conf
+etc/profile.d/99-kodi.conf
+etc/profile.d/99-pulseaudio.conf
+etc/profile.d/kw-prompt.sh
+etc/ssl/cacert.pem.system
+usr/bin/busybox
+usr/lib/kodi/kodi-config
+usr/lib/kodi/kodi.conf
+usr/lib/kw-distro
+usr/lib/kw-image
+usr/lib/ld-linux-aarch64.so.1
+usr/lib/libc.so.6
+usr/lib/libm.so.6
+usr/local/sbin/kw-init
+usr/local/sbin/kw-kodi
+usr/share/kodi/config/sources.xml

@@ -47,7 +47,7 @@ Signed-off-by: Pooya Parsa <pooya@pi0.io>
 diff --git a/drivers/block/Kconfig b/drivers/block/Kconfig
 --- a/drivers/block/Kconfig
 +++ b/drivers/block/Kconfig
-@@ -220,6 +220,15 @@ config BLK_DEV_NBD
+@@ -271,6 +271,15 @@ config BLK_DEV_NBD
  
  	  If unsure, say N.
  
@@ -72,8 +72,8 @@ diff --git a/drivers/block/Makefile b/drivers/block/Makefile
  obj-$(CONFIG_BLK_DEV_RAM)	+= brd.o
 +obj-$(CONFIG_BLK_DEV_KWBLK)	+= kwblk.o
  obj-$(CONFIG_BLK_DEV_LOOP)	+= loop.o
+ obj-$(CONFIG_CDROM_PKTCDVD)	+= pktcdvd.o
  obj-$(CONFIG_SUNVDC)		+= sunvdc.o
- 
 diff --git a/drivers/block/kwblk.c b/drivers/block/kwblk.c
 new file mode 100644
 --- /dev/null

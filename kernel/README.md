@@ -1,21 +1,23 @@
 # kernel/
 
-Linux 6.18.70 built as one wasm module (`arch/wasm`, grown from Joel Severin's
+Linux 5.15.227 built as one wasm module (`arch/wasm`, grown from Joel Severin's
 linux-wasm port), with the kwemu aarch64 CPU (`src/`, contract in
 `include/kw_emu.h`) linked in to run unmodified aarch64 user space, and the
 bundle that carries it with the base initramfs (the guest side is in the
-top-level `guest/`, its README.md). **This branch (`l6/integration`) is the
-Linux 6.18.70 LTS backport; see [LINUX6.md](LINUX6.md) for its status, changes,
-known limits and test results. Main remains Linux 7.3.8.** The overview is the
-top-level README.md; the reference for changing anything here is in `.agents/`
-(start at [.agents/kernel.md](../.agents/kernel.md)).
+top-level `guest/`, its README.md). **This branch (`feat/linux-5.15`) is the
+Linux 5.15.227 LTS port; see [LINUX5.15.md](LINUX5.15.md) for its status,
+changes, known limits and test results ([LINUX6.md](LINUX6.md) has the earlier
+6.18.70 backport). Main remains Linux 7.3.8.** The overview is the top-level
+README.md; the reference for changing anything here is in `.agents/` (start at
+[.agents/kernel.md](../.agents/kernel.md)).
 
 | Path | What |
 | --- | --- |
 | `build.sh` | every kernel-side build step (below) |
-| `patches/linux/` | the kernel series on Linux v6.18.70 (`c56bb084258`) on this branch (v7.3.8 `5c986616994` on main), applied as branch `kw-arm64-user` in `vendor/src/linux-wasm-kernel` (.agents/kernel.md, Tree and patch workflow) |
+| `patches/linux/` | the kernel series on Linux v5.15.227 (`9bdc23a21e3`) on this branch (v6.18.70 `c56bb084258` on l6/integration, v7.3.8 `5c986616994` on main), applied as branch `kw-arm64-user` in `vendor/src/linux-wasm-kernel` (.agents/kernel.md, Tree and patch workflow) |
 | `patches/llvm/` | the wasm-ld patches (.agents/toolchain.md) |
 | `tools/` | `bundle.mjs` (the bundle), `kwdiff.mjs` (the UP-to-SMP patch), `kwsparse.mjs`, `fake-llvm/` (Kbuild's toolchain wrapper), `env.sh` (host tools and the build helpers) |
+| `LINUX5.15.md` | Linux 5.15.227 port notes: changes, build/run, tests, gaps |
 | `LINUX6.md` | Linux 6.18.70 backport notes: changes, build/run, tests, gaps |
 
 ## Build

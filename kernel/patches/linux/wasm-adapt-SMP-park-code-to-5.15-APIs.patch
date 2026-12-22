@@ -1,0 +1,97 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: unkernel <unkernel@localhost>
+Date: Tue, 22 Dec 2026 06:41:41 -0500
+Subject: [PATCH] wasm: adapt SMP park code to 5.15 APIs
+
+---
+ arch/wasm/include/asm/irqflags.h |  1 +
+ arch/wasm/kernel/park.c          | 31 ++++++++++++++++++++++++-------
+ 2 files changed, 25 insertions(+), 7 deletions(-)
+
+diff --git a/arch/wasm/include/asm/irqflags.h b/arch/wasm/include/asm/irqflags.h
+--- a/arch/wasm/include/asm/irqflags.h
++++ b/arch/wasm/include/asm/irqflags.h
+@@ -11,6 +11,7 @@
+ #define ARCH_IRQ_ENABLED	1
+ 
+ #ifndef __ASSEMBLER__
++#include <linux/compiler.h>
+ #ifndef CONFIG_SMP
+ /* Uniprocessor: the flag is in memory, and nothing polls on enable. */
+ extern unsigned long wasm_irq_flags;
+diff --git a/arch/wasm/kernel/park.c b/arch/wasm/kernel/park.c
+--- a/arch/wasm/kernel/park.c
++++ b/arch/wasm/kernel/park.c
+@@ -377,17 +377,17 @@ void __noreturn kw_park_resume(struct task_struct *prev)
+  * on it (on its way out after parking, or woken in kw_park_self()'s loop),
+  * it goes on on its old stack, which marking it would orphan.
+  */
+-static int kw_unpark_fn(struct task_struct *t, void *unused)
++static bool kw_unpark_fn(struct task_struct *t, void *unused)
+ {
+ 	if (READ_ONCE(t->thread.park_state) != KW_PARK_PARKED)
+-		return 0;
++		return false;
+ 	if (READ_ONCE(t->on_cpu)) {
+ 		WRITE_ONCE(t->thread.park_state, KW_PARK_NONE);
+-		return 1;
++		return true;
+ 	}
+ 	set_tsk_thread_flag(t, TIF_NEVER_RUN);
+ 	WRITE_ONCE(t->thread.park_state, KW_PARK_RESUMING);
+-	return 1;
++	return true;
+ }
+ 
+ /* Resume a parked task: on a fresh stack at its next switch, or on its own. */
+@@ -395,7 +395,11 @@ static void kw_unpark(struct task_struct *t)
+ {
+ 	if (READ_ONCE(t->thread.park_state) != KW_PARK_PARKED)
+ 		return;
+-	if (task_call_func(t, kw_unpark_fn, NULL) > 0)
++	/*
++	 * 5.15 calls this try_invoke_on_locked_down_task(); it pins a queued
++	 * or sleeping task (pi_lock/rq lock) and skips one that is running.
++	 */
++	if (try_invoke_on_locked_down_task(t, kw_unpark_fn, NULL))
+ 		wake_up_process(t);
+ }
+ #else
+@@ -992,6 +996,19 @@ static DECLARE_WAIT_QUEUE_HEAD(kw_park_back_wait);
+  * tracing here. cpu_startup_entry() with CPUHP_ONLINE redoes nothing of
+  * the bring-up (cpuhp_online_idle() acts only for CPUHP_AP_ONLINE_IDLE).
+  */
++/*
++ * 5.15 has no ct_cpuidle_exit(): undo default_idle_call()'s state around
++ * arch_cpu_idle() up to its final raw_local_irq_enable(), which
++ * kw_park_restart_idle() does.
++ */
++static void kw_park_idle_exit(void)
++{
++	raw_local_irq_disable();
++	lockdep_hardirqs_off(_THIS_IP_);
++	rcu_idle_exit();
++	lockdep_hardirqs_on(_THIS_IP_);
++}
++
+ static void __noreturn kw_park_restart_idle(void)
+ {
+ 	local_irq_enable();
+@@ -1001,7 +1018,7 @@ static void __noreturn kw_park_restart_idle(void)
+ 
+ void __noreturn kw_park_cpu_resume(unsigned int cpu)
+ {
+-	ct_cpuidle_exit();
++	kw_park_idle_exit();
+ 	cpumask_set_cpu(cpu, &kw_park_back);
+ 	wake_up(&kw_park_back_wait);
+ 	kw_park_restart_idle();
+@@ -1028,7 +1045,7 @@ asmlinkage void __noreturn __kw_resume(void)
+ 	memset(kw_park_slots, 0, sizeof(kw_park_slots));
+ 	cpumask_clear(&kw_park_back);
+ 	cpumask_set_cpu(0, &kw_park_back);
+-	ct_cpuidle_exit();
++	kw_park_idle_exit();
+ 	kw_park_mark_restored();
+ 	WRITE_ONCE(kw_park_restored, 1);
+ 	kw_unpark(kw_parkd);

@@ -44,26 +44,59 @@ jobs:
           cp /tmp/package/dist/unkernel.wasm vendor/build/bundle/unkernel.wasm
           curl -fsSL "$BASE/alpine.erofs"     -o vendor/build/distro/alpine.erofs
           curl -fsSL "$BASE/debian.erofs"     -o vendor/build/distro/debian.erofs
+          # LibreELEC (Kodi) while the release carries it; an older release's
+          # page still builds, with the start menu listing Alpine and Debian.
+          if curl -fsSL "$BASE/libreelec.erofs" -o vendor/build/distro/libreelec.erofs; then
+            echo "including libreelec.erofs (Kodi)"
+          else
+            rm -f vendor/build/distro/libreelec.erofs
+            echo "::warning::release $TAG has no libreelec.erofs; the start menu omits Kodi until the next release"
+          fi
           curl -fsSL "$BASE/distros.json"     -o vendor/build/distro/distros.json
           curl -fsSL "$BASE/virgl.mjs"        -o vendor/build/gl-wasm/virgl.mjs
           curl -fsSL "$BASE/virgl.wasm"       -o vendor/build/gl-wasm/virgl.wasm
           curl -fsSL "$BASE/kwvk-naga.wasm"   -o vendor/build/vk/kwvk-naga.wasm
           # Multi-kernel chooser catalog: Linux 7.3.8 (upstream) + Linux 6.18.70
-          # (backport, from the fork's linux6-v0.1 release assets).
+          # (backport, from the fork's linux6-v0.1 release assets) + Linux
+          # 5.15.227 (experimental, from the fork's linux5-v0.1 release assets).
           mkdir -p vendor/kernels/linux-7.3/bundle vendor/kernels/linux-7.3/distro \
                    vendor/kernels/linux-6.18/bundle vendor/kernels/linux-6.18/distro
           cp /tmp/package/dist/unkernel.wasm vendor/kernels/linux-7.3/bundle/unkernel.wasm
           cp vendor/build/distro/alpine.erofs vendor/build/distro/debian.erofs vendor/build/distro/distros.json vendor/kernels/linux-7.3/distro/
+          [ ! -f vendor/build/distro/libreelec.erofs ] || cp vendor/build/distro/libreelec.erofs vendor/kernels/linux-7.3/distro/
           cat > vendor/kernels/linux-7.3/meta.json <<'EOF'
-          {"id":"linux-7.3","label":"Linux 7.3.8","status":"stable","note":"Upstream kernel. Debian 13, Alpine 3.24 or the base shell.","defaultDistro":"debian"}
+          {"id":"linux-7.3","label":"Linux 7.3.8","status":"stable","note":"Upstream kernel. Debian 13, Alpine 3.24, LibreELEC 12 (Kodi) or the base shell.","defaultDistro":"debian"}
           EOF
           BASE6=https://github.com/jpeckenpaugh/uk-lodolite-studio/releases/download/linux6-v0.1
           curl -fsSL "$BASE6/unkernel-6.18.70.wasm" -o vendor/kernels/linux-6.18/bundle/unkernel.wasm
           curl -fsSL "$BASE6/alpine-6.18.70.erofs" -o vendor/kernels/linux-6.18/distro/alpine.erofs
           curl -fsSL "$BASE6/distros-6.18.70.json" -o vendor/kernels/linux-6.18/distro/distros.json
+          # Debian and LibreELEC images are kernel-independent; offer them on
+          # 6.18 too when the release provides them (the 6.18 option stays
+          # Alpine-only until then).
+          [ ! -f vendor/build/distro/debian.erofs ] || cp vendor/build/distro/debian.erofs vendor/kernels/linux-6.18/distro/debian.erofs
+          [ ! -f vendor/build/distro/libreelec.erofs ] || cp vendor/build/distro/libreelec.erofs vendor/kernels/linux-6.18/distro/libreelec.erofs
           cat > vendor/kernels/linux-6.18/meta.json <<'EOF'
-          {"id":"linux-6.18","label":"Linux 6.18.70","status":"experimental","note":"Linux 6.18 LTS backport (local). Alpine 3.24, UP + SMP.","defaultDistro":"alpine"}
+          {"id":"linux-6.18","label":"Linux 6.18.70","status":"experimental","note":"Linux 6.18 LTS backport (local). Debian 13, Alpine 3.24, LibreELEC 12 (Kodi) or the base shell.","defaultDistro":"alpine"}
           EOF
+          # Linux 5.15.227 is experimental and its fork release may not be
+          # published yet: stage the entry only when all three assets
+          # download, otherwise omit it (the page build must still succeed).
+          BASE5=https://github.com/jpeckenpaugh/uk-lodolite-studio/releases/download/linux5-v0.1
+          TMP5=$(mktemp -d)
+          if curl -fsSL "$BASE5/unkernel-5.15.227.wasm" -o "$TMP5/unkernel.wasm" \
+             && curl -fsSL "$BASE5/alpine-5.15.227.erofs" -o "$TMP5/alpine.erofs" \
+             && curl -fsSL "$BASE5/distros-5.15.227.json" -o "$TMP5/distros.json"; then
+            mkdir -p vendor/kernels/linux-5.15/bundle vendor/kernels/linux-5.15/distro
+            cp "$TMP5/unkernel.wasm" vendor/kernels/linux-5.15/bundle/unkernel.wasm
+            cp "$TMP5/alpine.erofs" vendor/kernels/linux-5.15/distro/alpine.erofs
+            cp "$TMP5/distros.json" vendor/kernels/linux-5.15/distro/distros.json
+            printf '%s\n' '{"id":"linux-5.15","label":"Linux 5.15.227","status":"experimental","note":"Linux 5.15 LTS port (experimental). Alpine 3.24 or the base shell.","defaultDistro":"alpine"}' > vendor/kernels/linux-5.15/meta.json
+          else
+            rm -rf vendor/kernels/linux-5.15
+            echo "::warning::release linux5-v0.1 assets unavailable; the start menu omits Linux 5.15 until they are published"
+          fi
+          rm -rf "$TMP5"
 
       - name: Build static site
         env:

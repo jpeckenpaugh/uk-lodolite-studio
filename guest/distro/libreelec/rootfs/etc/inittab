@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Pooya Parsa <pooya@pi0.io>
+# /etc/inittab of the LibreELEC image: what the base's static busybox init
+# runs (usr/local/sbin/kw-init runs /usr/lib/kw/rc, welcome and net, then
+# execs it). The console's login shell on hvc0 (kwbox tty login: root, as
+# the image has no "user"), kwtty serve once DHCP is done, Kodi in the
+# background (respawned, see kw-kodi), Ctrl-Alt-Del through our reboot, and
+# the kw layer's shutdown at poweroff (stops every process and leaves /data
+# clean).
+
+# unkernel: the console shell, kwtty, Kodi and shutdown.
+hvc0::respawn:/usr/bin/kwbox tty login
+::respawn:/bin/sh -c "/usr/lib/kw/net wait 2>/dev/null; exec /usr/bin/kwbox tty serve"
+::respawn:/usr/local/sbin/kw-kodi
+::ctrlaltdel:/usr/local/sbin/reboot
+::shutdown:/usr/lib/kw/shutdown

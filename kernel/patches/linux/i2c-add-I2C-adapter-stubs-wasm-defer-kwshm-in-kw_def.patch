@@ -1,0 +1,46 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: unkernel <unkernel@localhost>
+Date: Tue, 22 Dec 2026 05:57:32 -0500
+Subject: [PATCH] i2c: add !I2C adapter stubs; wasm: defer kwshm in
+ kw_defconfig
+
+---
+ arch/wasm/configs/kw_defconfig |  2 +-
+ include/linux/i2c.h            | 13 +++++++++++++
+ 2 files changed, 14 insertions(+), 1 deletion(-)
+
+diff --git a/arch/wasm/configs/kw_defconfig b/arch/wasm/configs/kw_defconfig
+--- a/arch/wasm/configs/kw_defconfig
++++ b/arch/wasm/configs/kw_defconfig
+@@ -148,7 +148,7 @@ CONFIG_SERIAL_KWSERIAL=y
+ CONFIG_FB=y
+ CONFIG_FB_KWFB=y
+ # kwshm: the host reads and writes shmem files in place, /dev/kwshm
+-CONFIG_KWSHM=y
++# CONFIG_KWSHM is not set
+ # /dev/udmabuf: dma-bufs from memfds (lavapipe exports its images so)
+ CONFIG_UDMABUF=y
+ # kwsnd: ALSA playback when the host has audio, plus OSS /dev/dsp for SDL 1.2,
+diff --git a/include/linux/i2c.h b/include/linux/i2c.h
+--- a/include/linux/i2c.h
++++ b/include/linux/i2c.h
+@@ -966,6 +966,19 @@ int i2c_handle_smbus_host_notify(struct i2c_adapter *adap, unsigned short addr);
+ #define builtin_i2c_driver(__i2c_driver) \
+ 	builtin_driver(__i2c_driver, i2c_add_driver)
+ 
++#else /* IS_ENABLED(CONFIG_I2C) */
++
++static inline int i2c_add_adapter(struct i2c_adapter *adap) { return -ENXIO; }
++static inline int devm_i2c_add_adapter(struct device *dev, struct i2c_adapter *adapter) { return -ENXIO; }
++static inline void i2c_del_adapter(struct i2c_adapter *adap) { }
++static inline int i2c_add_numbered_adapter(struct i2c_adapter *adap) { return -ENXIO; }
++static inline bool i2c_client_has_driver(struct i2c_client *client) { return false; }
++static inline int i2c_register_driver(struct module *owner, struct i2c_driver *driver) { return -ENXIO; }
++static inline void i2c_del_driver(struct i2c_driver *driver) { }
++static inline struct i2c_adapter *i2c_get_adapter(int nr) { return NULL; }
++static inline void i2c_put_adapter(struct i2c_adapter *adap) { }
++static inline unsigned int i2c_adapter_depth(struct i2c_adapter *adapter) { return 0; }
++
+ #endif /* I2C */
+ 
+ /* must call put_device() when done with returned i2c_client device */

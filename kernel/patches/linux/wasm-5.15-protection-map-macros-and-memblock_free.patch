@@ -1,0 +1,80 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: unkernel <unkernel@localhost>
+Date: Tue, 22 Dec 2026 05:53:09 -0500
+Subject: [PATCH] wasm: 5.15 protection map macros and memblock_free
+
+---
+ arch/wasm/include/asm/pgtable.h | 20 ++++++++++++++++++++
+ arch/wasm/kernel/wasi.c         |  2 +-
+ arch/wasm/mm/init.c             | 20 --------------------
+ 3 files changed, 21 insertions(+), 21 deletions(-)
+
+diff --git a/arch/wasm/include/asm/pgtable.h b/arch/wasm/include/asm/pgtable.h
+--- a/arch/wasm/include/asm/pgtable.h
++++ b/arch/wasm/include/asm/pgtable.h
+@@ -77,6 +77,26 @@
+ #define PAGE_SHARED_EXEC	PAGE_WRITE_EXEC
+ #define PAGE_READONLY		PAGE_READ
+ 
++/* MAP_PRIVATE permissions: xwr (copy-on-write) */
++#define __P000	PAGE_NONE
++#define __P001	PAGE_READ
++#define __P010	PAGE_COPY
++#define __P011	PAGE_COPY
++#define __P100	PAGE_EXEC
++#define __P101	PAGE_READ_EXEC
++#define __P110	PAGE_COPY_EXEC
++#define __P111	PAGE_COPY_EXEC
++
++/* MAP_SHARED permissions: xwr */
++#define __S000	PAGE_NONE
++#define __S001	PAGE_READ
++#define __S010	PAGE_SHARED
++#define __S011	PAGE_SHARED
++#define __S100	PAGE_EXEC
++#define __S101	PAGE_READ_EXEC
++#define __S110	PAGE_SHARED_EXEC
++#define __S111	PAGE_SHARED_EXEC
++
+ #define _PAGE_KERNEL	(_PAGE_READ | _PAGE_WRITE | _PAGE_PRESENT | \
+ 			 _PAGE_ACCESSED | _PAGE_DIRTY | _PAGE_GLOBAL)
+ #define PAGE_KERNEL		__pgprot(_PAGE_KERNEL)
+diff --git a/arch/wasm/kernel/wasi.c b/arch/wasm/kernel/wasi.c
+--- a/arch/wasm/kernel/wasi.c
++++ b/arch/wasm/kernel/wasi.c
+@@ -337,7 +337,7 @@ static int __init wasi_read_initrd(u32 fd)
+ 		wasi_iov.buf_len = min_t(u64, size - done, SZ_1G);
+ 		if (wasi_fd_read(fd, wasi_ptr(&wasi_iov), 1,
+ 				 wasi_ptr(&wasi_nbytes)) || !wasi_nbytes) {
+-			memblock_phys_free(base, size);
++			memblock_free(base, size);
+ 			return -EIO;
+ 		}
+ 		done += wasi_nbytes;
+diff --git a/arch/wasm/mm/init.c b/arch/wasm/mm/init.c
+--- a/arch/wasm/mm/init.c
++++ b/arch/wasm/mm/init.c
+@@ -31,23 +31,3 @@ pgd_t *pgd_alloc(struct mm_struct *mm)
+ {
+ 	return (pgd_t *)__get_free_page(GFP_PGTABLE_USER);
+ }
+-
+-/* protection_map: same as riscv. */
+-pgprot_t protection_map[16] = {
+-	[VM_NONE]					= PAGE_NONE,
+-	[VM_READ]					= PAGE_READ,
+-	[VM_WRITE]					= PAGE_COPY,
+-	[VM_WRITE | VM_READ]				= PAGE_COPY,
+-	[VM_EXEC]					= PAGE_EXEC,
+-	[VM_EXEC | VM_READ]				= PAGE_READ_EXEC,
+-	[VM_EXEC | VM_WRITE]				= PAGE_COPY_EXEC,
+-	[VM_EXEC | VM_WRITE | VM_READ]			= PAGE_COPY_EXEC,
+-	[VM_SHARED]					= PAGE_NONE,
+-	[VM_SHARED | VM_READ]				= PAGE_READ,
+-	[VM_SHARED | VM_WRITE]				= PAGE_SHARED,
+-	[VM_SHARED | VM_WRITE | VM_READ]		= PAGE_SHARED,
+-	[VM_SHARED | VM_EXEC]				= PAGE_EXEC,
+-	[VM_SHARED | VM_EXEC | VM_READ]			= PAGE_READ_EXEC,
+-	[VM_SHARED | VM_EXEC | VM_WRITE]		= PAGE_SHARED_EXEC,
+-	[VM_SHARED | VM_EXEC | VM_WRITE | VM_READ]	= PAGE_SHARED_EXEC
+-};

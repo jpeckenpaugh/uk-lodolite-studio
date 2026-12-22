@@ -1,0 +1,48 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: unkernel <unkernel@localhost>
+Date: Tue, 22 Dec 2026 05:49:01 -0500
+Subject: [PATCH] wasm: 5.15 park, entry include and _THIS_IP_ adaptations
+
+---
+ arch/wasm/kernel/irq.c   | 2 +-
+ arch/wasm/kernel/traps.c | 2 +-
+ include/linux/kernel.h   | 2 ++
+ 3 files changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/arch/wasm/kernel/irq.c b/arch/wasm/kernel/irq.c
+--- a/arch/wasm/kernel/irq.c
++++ b/arch/wasm/kernel/irq.c
+@@ -11,7 +11,7 @@
+ 
+ #include <linux/irq.h>
+ #include <linux/irqchip.h>
+-#include <linux/irq-entry-common.h>
++#include <linux/entry-common.h>
+ #include <linux/hardirq.h>
+ #include <linux/interrupt.h>
+ #include <linux/sched.h>
+diff --git a/arch/wasm/kernel/traps.c b/arch/wasm/kernel/traps.c
+--- a/arch/wasm/kernel/traps.c
++++ b/arch/wasm/kernel/traps.c
+@@ -6,7 +6,7 @@
+  */
+ 
+ #include <linux/entry-common.h>
+-#include <linux/irq-entry-common.h>
++#include <linux/entry-common.h>
+ #include <linux/kw_park.h>
+ #include <linux/nospec.h>
+ #include <linux/ptrace.h>
+diff --git a/include/linux/kernel.h b/include/linux/kernel.h
+--- a/include/linux/kernel.h
++++ b/include/linux/kernel.h
+@@ -50,7 +50,9 @@
+ #define typeof_member(T, m)	typeof(((T*)0)->m)
+ 
+ #define _RET_IP_		(unsigned long)__builtin_return_address(0)
++#ifndef _THIS_IP_
+ #define _THIS_IP_  ({ __label__ __here; __here: (unsigned long)&&__here; })
++#endif
+ 
+ /**
+  * upper_32_bits - return bits 32-63 of a number

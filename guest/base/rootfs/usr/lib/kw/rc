@@ -23,10 +23,12 @@
 # links /dev/fd, /dev/stdin, /dev/stdout and /dev/stderr (bash's <(...)
 # needs /dev/fd), and udev's database entry of the camera (kwcam's
 # /dev/video*: /run/udev/data/c<major>:<minor> with what v4l_id and
-# 60-persistent-v4l.rules give it, and its /dev/v4l/by-path link), since
-# libudev lists a device node only once udev has initialised it (that
-# entry): GStreamer's device monitor (cheese), guvcview and PipeWire find
-# cameras so; nothing else gets an entry, and /run/udev/control (udev
+# 60-persistent-v4l.rules give it, and its /dev/v4l/by-path link), and the
+# entries of kwinput's event nodes (keyboard, mouse and tablet: input_id's
+# ID_INPUT* properties, so libinput and Kodi open them), since libudev lists
+# a device node only once udev has initialised it (that entry): GStreamer's
+# device monitor (cheese), guvcview and PipeWire find cameras so, and Kodi
+# opens /dev/input/event* only with its entry. /run/udev/control (udev
 # running) stays absent. As systemd's sysctl defaults do, it lets every group open
 # ICMP echo sockets (net.ipv4.ping_group_range): Debian's ping has no file
 # capability or setuid bit and needs them as a user. It also has DRM's vblank timer stop 100 ms after its last use
@@ -77,6 +79,21 @@ for f in /sys/class/video4linux/video*; do
 	ln -sfn ../../${f##*/} /dev/$l
 	printf 'S:%s\nI:%s\nE:ID_V4L_VERSION=2\nE:ID_V4L_PRODUCT=unkernel host camera\nE:ID_V4L_CAPABILITIES=:capture:\nE:ID_PATH=platform-kwcam\nE:ID_PATH_TAG=platform-kwcam\nG:uaccess\nQ:uaccess\nV:1\n' \
 		$l "$(awk '{ printf "%d", $1 * 1000000 }' /proc/uptime)" > /run/udev/data/c$d
+done
+for f in /sys/class/input/event*; do
+	n= d=
+	read -r n 2>/dev/null < $f/device/name
+	read -r d 2>/dev/null < $f/dev
+	case $n in
+	'kwinput keyboard') k='E:ID_INPUT=1\nE:ID_INPUT_KEY=1\nE:ID_INPUT_KEYBOARD=1' ;;
+	'kwinput mouse' | 'kwinput tablet') k='E:ID_INPUT=1\nE:ID_INPUT_KEY=1\nE:ID_INPUT_MOUSE=1' ;;
+	*) continue ;;
+	esac
+	[ -n "$d" ] || continue
+	n=${f##*/}
+	mkdir -p /run/udev/data
+	printf 'I:%s\n%b\nE:ID_PATH=platform-kwinput-%s\nE:ID_PATH_TAG=platform-kwinput-%s\nG:input\nQ:input\nV:1\n' \
+		"$(awk '{ printf "%d", $1 * 1000000 }' /proc/uptime)" "$k" "$n" "$n" > /run/udev/data/c$d
 done
 f=/sys/module/drm/parameters/vblankoffdelay
 [ -w $f ] && echo 100 > $f

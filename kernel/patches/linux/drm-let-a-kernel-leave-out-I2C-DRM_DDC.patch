@@ -13,26 +13,28 @@ and give i2c.h a stub i2c_transfer() for !I2C that fails with -ENXIO,
 which drm_do_probe_ddc_edid() takes as an adapter that is not there.
 Drivers that use I2C themselves mostly select it already.
 ---
- drivers/gpu/drm/Kconfig | 13 ++++++++++++-
+ drivers/gpu/drm/Kconfig | 14 ++++++++++++--
  include/linux/i2c.h     |  6 ++++++
- 2 files changed, 18 insertions(+), 1 deletion(-)
+ 2 files changed, 18 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/gpu/drm/Kconfig b/drivers/gpu/drm/Kconfig
 --- a/drivers/gpu/drm/Kconfig
 +++ b/drivers/gpu/drm/Kconfig
-@@ -10,7 +10,7 @@ menuconfig DRM
- 	depends on (AGP || AGP=n) && !EMULATED_CMPXCHG && HAS_DMA
+@@ -11,8 +11,8 @@ menuconfig DRM
  	select DRM_PANEL_ORIENTATION_QUIRKS
  	select HDMI
+ 	select FB_CMDLINE
 -	select I2C
+-	select I2C_ALGOBIT
 +	select I2C if DRM_DDC
++	select I2C_ALGOBIT if DRM_DDC
  	select DMA_SHARED_BUFFER
  	select SYNC_FILE
  # gallium uses SYS_kcmp for os_same_file_description() to de-duplicate
-@@ -42,6 +42,17 @@ config DRM_MIPI_DSI
- 	bool
- 	depends on DRM
+@@ -78,6 +78,16 @@ config DRM_DEBUG_SELFTEST
+ 	  developers working on DRM and associated drivers.
  
+ 	  If in doubt, say "N".
 +config DRM_DDC
 +	bool "Read EDIDs over I2C (DDC)" if EXPERT
 +	depends on DRM
@@ -43,10 +45,9 @@ diff --git a/drivers/gpu/drm/Kconfig b/drivers/gpu/drm/Kconfig
 +	  whose display drivers neither read EDIDs over I2C nor use I2C
 +	  otherwise without selecting it, such as one with virtio-gpu
 +	  alone, which gets the EDID from the device.
-+
+ 
  config DRM_KMS_HELPER
  	tristate
- 	depends on DRM
 diff --git a/include/linux/i2c.h b/include/linux/i2c.h
 --- a/include/linux/i2c.h
 +++ b/include/linux/i2c.h

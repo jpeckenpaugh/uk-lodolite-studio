@@ -44,7 +44,7 @@ diff --git a/drivers/net/Kconfig b/drivers/net/Kconfig
 diff --git a/drivers/net/dummy.c b/drivers/net/dummy.c
 --- a/drivers/net/dummy.c
 +++ b/drivers/net/dummy.c
-@@ -44,7 +44,7 @@
+@@ -43,7 +43,7 @@
  
  #define DRV_NAME	"dummy"
  

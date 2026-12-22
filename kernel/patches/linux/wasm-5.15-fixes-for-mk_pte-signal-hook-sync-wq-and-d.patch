@@ -1,0 +1,69 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: unkernel <unkernel@localhost>
+Date: Tue, 22 Dec 2026 05:52:21 -0500
+Subject: [PATCH] wasm: 5.15 fixes for mk_pte, signal hook, sync wq and
+ drop_caches
+
+---
+ arch/wasm/include/asm/pgtable.h | 2 ++
+ arch/wasm/kernel/signal.c       | 4 ++--
+ arch/wasm/kernel/sync.c         | 2 +-
+ fs/drop_caches.c                | 1 +
+ 4 files changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/arch/wasm/include/asm/pgtable.h b/arch/wasm/include/asm/pgtable.h
+--- a/arch/wasm/include/asm/pgtable.h
++++ b/arch/wasm/include/asm/pgtable.h
+@@ -110,6 +110,8 @@ static inline pte_t pfn_pte(unsigned long pfn, pgprot_t prot)
+ 	return __pte((pfn << _PAGE_PFN_SHIFT) | pgprot_val(prot));
+ }
+ 
++#define mk_pte(page, prot)	pfn_pte(page_to_pfn(page), prot)
++
+ static inline unsigned long pte_pfn(pte_t pte)
+ {
+ 	return __page_val_to_pfn(pte_val(pte));
+diff --git a/arch/wasm/kernel/signal.c b/arch/wasm/kernel/signal.c
+--- a/arch/wasm/kernel/signal.c
++++ b/arch/wasm/kernel/signal.c
+@@ -266,7 +266,7 @@ static void handle_signal(struct ksignal *ksig, struct pt_regs *regs)
+ 	signal_setup_done(ret, ksig, test_thread_flag(TIF_SINGLESTEP));
+ }
+ 
+-void arch_do_signal_or_restart(struct pt_regs *regs)
++void arch_do_signal_or_restart(struct pt_regs *regs, bool has_signal)
+ {
+ 	unsigned long continue_addr = 0, restart_addr = 0;
+ 	int retval = 0;
+@@ -292,7 +292,7 @@ void arch_do_signal_or_restart(struct pt_regs *regs)
+ 		}
+ 	}
+ 
+-	if (get_signal(&ksig)) {
++	if (has_signal && get_signal(&ksig)) {
+ 		if (regs->user.pc == restart_addr &&
+ 		    (retval == -ERESTARTNOHAND ||
+ 		     retval == -ERESTART_RESTARTBLOCK ||
+diff --git a/arch/wasm/kernel/sync.c b/arch/wasm/kernel/sync.c
+--- a/arch/wasm/kernel/sync.c
++++ b/arch/wasm/kernel/sync.c
+@@ -64,7 +64,7 @@ static DECLARE_WORK(wasm_sync_work, wasm_sync_work_fn);
+ 
+ static irqreturn_t wasm_sync_irq(int irq, void *dev_id)
+ {
+-	queue_work(system_dfl_wq, &wasm_sync_work);
++	queue_work(system_unbound_wq, &wasm_sync_work);
+ 	return IRQ_HANDLED;
+ }
+ 
+diff --git a/fs/drop_caches.c b/fs/drop_caches.c
+--- a/fs/drop_caches.c
++++ b/fs/drop_caches.c
+@@ -10,6 +10,7 @@
+ #include <linux/writeback.h>
+ #include <linux/sysctl.h>
+ #include <linux/gfp.h>
++#include <linux/swap.h>
+ #include "internal.h"
+ 
+ /* A global variable is a bit ugly, but it keeps the code simple */

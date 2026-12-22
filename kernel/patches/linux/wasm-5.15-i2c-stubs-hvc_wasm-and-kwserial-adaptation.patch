@@ -1,0 +1,126 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: unkernel <unkernel@localhost>
+Date: Tue, 22 Dec 2026 05:58:43 -0500
+Subject: [PATCH] wasm: 5.15 i2c stubs, hvc_wasm and kwserial adaptations
+
+---
+ drivers/tty/hvc/hvc_wasm.c    |  8 ++++----
+ drivers/tty/serial/kwserial.c | 15 ++++++++-------
+ include/linux/i2c.h           |  3 +++
+ 3 files changed, 15 insertions(+), 11 deletions(-)
+
+diff --git a/drivers/tty/hvc/hvc_wasm.c b/drivers/tty/hvc/hvc_wasm.c
+--- a/drivers/tty/hvc/hvc_wasm.c
++++ b/drivers/tty/hvc/hvc_wasm.c
+@@ -78,9 +78,9 @@ static struct winsize hvc_wasm_winsize(u32 size)
+ 	return (struct winsize){ .ws_row = size >> 16, .ws_col = size & 0xffff };
+ }
+ 
+-static ssize_t hvc_wasm_put_chars(uint32_t vtermno, const u8 *buf, size_t count)
++static int hvc_wasm_put_chars(uint32_t vtermno, const char *buf, int count)
+ {
+-	return wasm_console_write(buf, count);
++	return (int)wasm_console_write((const u8 *)buf, count);
+ }
+ 
+ /*
+@@ -89,7 +89,7 @@ static ssize_t hvc_wasm_put_chars(uint32_t vtermno, const u8 *buf, size_t count)
+  * WASM_IRQ_CONSOLE after a resize, so this runs promptly, and __hvc_resize()
+  * updates the tty (and sends SIGWINCH) from a work item.
+  */
+-static ssize_t hvc_wasm_get_chars(uint32_t vtermno, u8 *buf, size_t count)
++static int hvc_wasm_get_chars(uint32_t vtermno, char *buf, int count)
+ {
+ 	struct hvc_struct *hp = hvc_wasm_hp;
+ 	u32 size;
+@@ -101,7 +101,7 @@ static ssize_t hvc_wasm_get_chars(uint32_t vtermno, u8 *buf, size_t count)
+ 			__hvc_resize(hp, hvc_wasm_winsize(size));
+ 		}
+ 	}
+-	return hvc_wasm_read(buf, count);
++	return (int)hvc_wasm_read((u8 *)buf, count);
+ }
+ 
+ /*
+diff --git a/drivers/tty/serial/kwserial.c b/drivers/tty/serial/kwserial.c
+--- a/drivers/tty/serial/kwserial.c
++++ b/drivers/tty/serial/kwserial.c
+@@ -222,7 +222,7 @@ static void kwserial_send_signals(struct kwserial_port *sp)
+ static void kwserial_tx(struct kwserial_port *sp)
+ {
+ 	struct uart_port *port = &sp->port;
+-	struct tty_port *tport = &port->state->port;
++	struct circ_buf *xmit = &port->state->xmit;
+ 	bool sent = false;
+ 	unsigned int len;
+ 	u8 *tail;
+@@ -239,9 +239,10 @@ static void kwserial_tx(struct kwserial_port *sp)
+ 		port->x_char = 0;
+ 	}
+ 	while (!uart_tx_stopped(port)) {
+-		len = kfifo_out_linear_ptr(&tport->xmit_fifo, &tail, UART_XMIT_SIZE);
++		len = CIRC_CNT_TO_END(xmit->head, xmit->tail, UART_XMIT_SIZE);
+ 		if (!len)
+ 			break;
++		tail = (u8 *)xmit->buf + xmit->tail;
+ 		n = wasm_driver_serial_write(port->line, tail, len);
+ 		if (n > 0) {
+ 			uart_xmit_advance(port, min_t(unsigned int, n, len));
+@@ -252,7 +253,7 @@ static void kwserial_tx(struct kwserial_port *sp)
+ 			break;
+ 		}
+ 	}
+-	if (sent && kfifo_len(&tport->xmit_fifo) < WAKEUP_CHARS)
++	if (sent && CIRC_CNT(xmit->head, xmit->tail, UART_XMIT_SIZE) < WAKEUP_CHARS)
+ 		uart_write_wakeup(port);
+ }
+ 
+@@ -309,7 +310,7 @@ static bool kwserial_rx(struct kwserial_port *sp)
+ 			room = min(room, tty_buffer_space_avail(tport));
+ 			if (!room) {
+ 				/* The host keeps the bytes; try again a little later. */
+-				mod_delayed_work_on(KWSERIAL_CPU, system_percpu_wq,
++				mod_delayed_work_on(KWSERIAL_CPU, system_wq,
+ 						    &kwserial_retry, msecs_to_jiffies(10));
+ 				return queued;
+ 			}
+@@ -329,7 +330,7 @@ static bool kwserial_rx(struct kwserial_port *sp)
+ 		queued = true;
+ 	}
+ 	/* More may be waiting: let others run first. */
+-	mod_delayed_work_on(KWSERIAL_CPU, system_percpu_wq, &kwserial_retry, 0);
++	mod_delayed_work_on(KWSERIAL_CPU, system_wq, &kwserial_retry, 0);
+ 	return queued;
+ }
+ 
+@@ -491,7 +492,7 @@ static unsigned int kwserial_tx_empty(struct uart_port *port)
+ 	kwserial_call(&c);
+ 	uart_port_lock_irqsave(port, &flags);
+ 	empty = !sp->open || sp->hung ||
+-		(!port->x_char && kfifo_is_empty(&port->state->port.xmit_fifo) &&
++		(!port->x_char && uart_circ_empty(&port->state->xmit) &&
+ 		 (sp->levels & KWS_TX_EMPTY));
+ 	uart_port_unlock_irqrestore(port, flags);
+ 	return empty ? TIOCSER_TEMT : 0;
+@@ -595,7 +596,7 @@ static void kwserial_shutdown(struct uart_port *port)
+ }
+ 
+ static void kwserial_set_termios(struct uart_port *port, struct ktermios *termios,
+-				 const struct ktermios *old)
++				 struct ktermios *old)
+ {
+ 	struct kwserial_call c = { .sp = to_kwserial(port), .op = KWS_OP_CONFIG };
+ 	tcflag_t cflag, iflag;
+diff --git a/include/linux/i2c.h b/include/linux/i2c.h
+--- a/include/linux/i2c.h
++++ b/include/linux/i2c.h
+@@ -972,6 +972,9 @@ static inline int i2c_add_adapter(struct i2c_adapter *adap) { return -ENXIO; }
+ static inline int devm_i2c_add_adapter(struct device *dev, struct i2c_adapter *adapter) { return -ENXIO; }
+ static inline void i2c_del_adapter(struct i2c_adapter *adap) { }
+ static inline int i2c_add_numbered_adapter(struct i2c_adapter *adap) { return -ENXIO; }
++static inline struct i2c_client *i2c_new_client_device(struct i2c_adapter *adap,
++		struct i2c_board_info const *info) { return ERR_PTR(-ENXIO); }
++static inline void i2c_unregister_device(struct i2c_client *client) { }
+ static inline bool i2c_client_has_driver(struct i2c_client *client) { return false; }
+ static inline int i2c_register_driver(struct module *owner, struct i2c_driver *driver) { return -ENXIO; }
+ static inline void i2c_del_driver(struct i2c_driver *driver) { }

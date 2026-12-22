@@ -49,7 +49,7 @@ sends the pending notifications before it reads the interrupt status.
 diff --git a/drivers/virtio/Kconfig b/drivers/virtio/Kconfig
 --- a/drivers/virtio/Kconfig
 +++ b/drivers/virtio/Kconfig
-@@ -150,6 +150,17 @@ config VIRTIO_INPUT
+@@ -120,6 +120,17 @@ config VIRTIO_INPUT
  
  	 If unsure, say M.
  
@@ -70,9 +70,9 @@ diff --git a/drivers/virtio/Kconfig b/drivers/virtio/Kconfig
 diff --git a/drivers/virtio/Makefile b/drivers/virtio/Makefile
 --- a/drivers/virtio/Makefile
 +++ b/drivers/virtio/Makefile
-@@ -4,6 +4,7 @@ obj-$(CONFIG_VIRTIO_ANCHOR) += virtio_anchor.o
+@@ -2,6 +2,7 @@
+ obj-$(CONFIG_VIRTIO) += virtio.o virtio_ring.o
  obj-$(CONFIG_VIRTIO_PCI_LIB) += virtio_pci_modern_dev.o
- obj-$(CONFIG_VIRTIO_PCI_LIB_LEGACY) += virtio_pci_legacy_dev.o
  obj-$(CONFIG_VIRTIO_MMIO) += virtio_mmio.o
 +obj-$(CONFIG_KWVIRTIO) += kwvirtio.o
  obj-$(CONFIG_VIRTIO_PCI) += virtio_pci.o

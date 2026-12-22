@@ -1,0 +1,48 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Pooya Parsa <pooya@pi0.io>
+# /usr/local/sbin/kw-init of the LibreELEC image, which the base initramfs
+# execs as PID 1 (/sbin/init links here). The kw layer's rc, welcome and net
+# come first (mounts, hostname, binfmt, the welcome line, DHCP in the
+# background); then /storage on the writable overlay root (a directory in
+# the image, its files in the overlay's upper layer: kept on the data disk
+# with one, in RAM without) with LibreELEC's directories, and LibreELEC's
+# /run/libreelec state (its /etc/hosts, /etc/resolv.conf, CA bundle and
+# machine-id are links there or into /storage); with a DRM card, kw-drm-mode
+# seeds a mode (Kodi's GBM backend needs the connector's encoder bound);
+# then the base's static
+# busybox init, whose /etc/inittab keeps kwbox tty login on hvc0, kwbox tty
+# serve, Kodi in the background (kw-kodi) and /usr/lib/kw/shutdown at
+# poweroff. Sessions are root's (the image has no "user" account and its
+# sudo is a stub).
+
+# unkernel: PID 1 of the LibreELEC image.
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+umask 022
+if [ "$$" != 1 ]; then
+	echo "kw-init: not PID 1" >&2
+	exit 1
+fi
+/usr/lib/kw/rc
+/usr/lib/kw/welcome
+/usr/lib/kw/net background
+
+mkdir -p /storage/.cache/cores /storage/.config \
+	/storage/.kodi/temp /storage/.kodi/userdata \
+	/storage/downloads /storage/emulators /storage/logfiles \
+	/storage/music /storage/pictures /storage/recordings \
+	/storage/screenshots /storage/tvshows /storage/videos \
+	/run/libreelec /run/kodi
+[ -e /run/libreelec/hosts ] ||
+	printf '127.0.0.1\tlocalhost\n127.0.1.1\tunkernel\n::1\tlocalhost ip6-localhost ip6-loopback\n' \
+		> /run/libreelec/hosts
+[ -e /run/libreelec/resolv.conf ] || : > /run/libreelec/resolv.conf
+[ -e /run/libreelec/cacert.pem ] || [ ! -f /etc/ssl/cacert.pem.system ] ||
+	cp /etc/ssl/cacert.pem.system /run/libreelec/cacert.pem
+if [ ! -s /storage/.cache/systemd-machine-id ]; then
+	tr -d '-' < /proc/sys/kernel/random/uuid > /storage/.cache/systemd-machine-id
+fi
+# A first modeset binds the connector's encoder, which Kodi's GBM backend
+# requires (kw-drm-mode); without a virtio-gpu device this does nothing.
+[ ! -e /dev/dri/card0 ] || /usr/local/sbin/kw-drm-mode || true
+exec /run/kw-lower/bin/busybox init

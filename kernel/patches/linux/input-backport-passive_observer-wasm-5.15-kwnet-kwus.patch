@@ -1,0 +1,44 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: unkernel <unkernel@localhost>
+Date: Tue, 22 Dec 2026 06:00:04 -0500
+Subject: [PATCH] input: backport passive_observer; wasm: 5.15 kwnet/kwusb
+ adaptations
+
+---
+ drivers/net/kwnet.c      | 2 +-
+ drivers/usb/host/kwusb.c | 4 ++--
+ 2 files changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/net/kwnet.c b/drivers/net/kwnet.c
+--- a/drivers/net/kwnet.c
++++ b/drivers/net/kwnet.c
+@@ -219,7 +219,7 @@ static int __init kwnet_init(void)
+ 		eth_hw_addr_set(dev, mac);
+ 	else
+ 		eth_hw_addr_random(dev);
+-	netif_napi_add(dev, &priv->napi, kwnet_poll);
++	netif_napi_add(dev, &priv->napi, kwnet_poll, NAPI_POLL_WEIGHT);
+ #ifdef CONFIG_SMP
+ 	skb_queue_head_init(&priv->txq);
+ 	INIT_WORK(&priv->tx_work, kwnet_tx_work);
+diff --git a/drivers/usb/host/kwusb.c b/drivers/usb/host/kwusb.c
+--- a/drivers/usb/host/kwusb.c
++++ b/drivers/usb/host/kwusb.c
+@@ -913,7 +913,7 @@ static int kwusb_restored(struct notifier_block *nb, unsigned long action, void
+ 	spin_unlock(&kwusb_lock);
+ 	kwusb_giveback(&done);
+ 	local_irq_restore(flags);
+-	queue_work_on(KWUSB_CPU, system_percpu_wq, &kwusb_resync);
++	queue_work_on(KWUSB_CPU, system_wq, &kwusb_resync);
+ 	return NOTIFY_OK;
+ }
+ 
+@@ -948,7 +948,7 @@ static int kwusb_probe(struct platform_device *pdev)
+ 		goto err_remove_ss;
+ 	kw_park_register_restore_notifier(&kwusb_restore_nb);
+ 	/* Devices the host attached before the handler was there. */
+-	queue_work_on(KWUSB_CPU, system_percpu_wq, &kwusb_resync);
++	queue_work_on(KWUSB_CPU, system_wq, &kwusb_resync);
+ 	return 0;
+ 
+ err_remove_ss:
