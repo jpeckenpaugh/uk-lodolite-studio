@@ -6,14 +6,101 @@ Subject: [PATCH] NOMERGE: kbuild: Provide Wasm support in mk_elfconfig
 This is some kind of emulation for the modpost parts of Kbuild which
 currently assumes that ELF is used by all targets.
 ---
- scripts/mod/mk_elfconfig.c |  8 ++++++--
- scripts/mod/modpost.c      | 13 +++++++++++++
- 2 files changed, 19 insertions(+), 2 deletions(-)
 
+diff --git a/Kbuild b/Kbuild
+index b8b708ad..135c0dae 100644
+--- a/Kbuild
++++ b/Kbuild
+@@ -52,8 +52,8 @@ targets += arch/$(SRCARCH)/kernel/asm-offsets.s
+ 
+ # Default sed regexp - multiline due to syntax constraints
+ define sed-y
+-	"/^->/{s:->#\(.*\):/* \1 */:; \
+-	s:^->\([^ ]*\) [\$$#]*\([-0-9]*\) \(.*\):#define \1 \2 /* \3 */:; \
++	"s:^[[:space:]]*\.ascii[[:space:]]*\"\(.*\)\".*:\1:; \
++	/^->/{s:->#\(.*\):/* \1 */:; \
+ 	s:^->\([^ ]*\) [\$$#]*\([^ ]*\) \(.*\):#define \1 \2 /* \3 */:; \
+ 	s:->::; p;}"
+ endef
+diff --git a/include/linux/kbuild.h b/include/linux/kbuild.h
+index 22a72198..4e80f3a9 100644
+--- a/include/linux/kbuild.h
++++ b/include/linux/kbuild.h
+@@ -2,14 +2,14 @@
+ #define __LINUX_KBUILD_H
+ 
+ #define DEFINE(sym, val) \
+-        asm volatile("\n->" #sym " %0 " #val : : "i" (val))
++	asm volatile("\n.ascii \"->" #sym " %0 " #val "\"" : : "i" (val))
+ 
+-#define BLANK() asm volatile("\n->" : : )
++#define BLANK() asm volatile("\n.ascii \"->\"" : : )
+ 
+ #define OFFSET(sym, str, mem) \
+ 	DEFINE(sym, offsetof(struct str, mem))
+ 
+ #define COMMENT(x) \
+-	asm volatile("\n->#" x)
++	asm volatile("\n.ascii \"->#" x "\"")
+ 
+ #endif
+diff --git a/lib/string.c b/lib/string.c
+index 63be6c2d..6eca5577 100644
+--- a/lib/string.c
++++ b/lib/string.c
+@@ -92,6 +92,32 @@ EXPORT_SYMBOL(strcasecmp);
+  * @src: Where to copy the string from
+  */
+ #undef strcpy
++/**
++ * stpcpy - Copy a string from src to dest returning a pointer to the new end
++ */
++char *stpcpy(char *dest, const char *src)
++{
++	char *tmp = dest;
++
++	while ((*dest++ = *src++) != '\0')
++		/* nothing */;
++	return dest - 1;
++}
++EXPORT_SYMBOL(stpcpy);
++
++/**
++ * stpcpy - Copy a string from src to dest returning a pointer to the new end
++ */
++char *stpcpy(char *dest, const char *src)
++{
++	char *tmp = dest;
++
++	while ((*dest++ = *src++) != '\0')
++		/* nothing */;
++	return dest - 1;
++}
++EXPORT_SYMBOL(stpcpy);
++
+ char *strcpy(char *dest, const char *src)
+ {
+ 	char *tmp = dest;
+diff --git a/scripts/mod/Makefile b/scripts/mod/Makefile
+index c11212ff..3b87d69e 100644
+--- a/scripts/mod/Makefile
++++ b/scripts/mod/Makefile
+@@ -6,8 +6,8 @@ modpost-objs	:= modpost.o file2alias.o sumversion.o
+ devicetable-offsets-file := devicetable-offsets.h
+ 
+ define sed-y
+-	"/^->/{s:->#\(.*\):/* \1 */:; \
+-	s:^->\([^ ]*\) [\$$#]*\([-0-9]*\) \(.*\):#define \1 \2 /* \3 */:; \
++	"s:^[[:space:]]*\.ascii[[:space:]]*\"\(.*\)\".*:\1:; \
++	/^->/{s:->#\(.*\):/* \1 */:; \
+ 	s:^->\([^ ]*\) [\$$#]*\([^ ]*\) \(.*\):#define \1 \2 /* \3 */:; \
+ 	s:->::; p;}"
+ endef
 diff --git a/scripts/mod/mk_elfconfig.c b/scripts/mod/mk_elfconfig.c
+index a4fd71d7..41afddbe 100644
 --- a/scripts/mod/mk_elfconfig.c
 +++ b/scripts/mod/mk_elfconfig.c
-@@ -13,10 +13,14 @@ main(int argc, char **argv)
+@@ -13,10 +13,15 @@ main(int argc, char **argv)
  		fprintf(stderr, "Error: input truncated\n");
  		return 1;
  	}
@@ -21,7 +108,8 @@ diff --git a/scripts/mod/mk_elfconfig.c b/scripts/mod/mk_elfconfig.c
 -		fprintf(stderr, "Error: not ELF\n");
 +	if (memcmp(ei, "\x00" "asm", 4UL) == 0) {
 +		/* Wasm (not ELF) - provide some emulation. */
-+		printf("#define KERNEL_ELFCLASS ELFCLASS32\n");
++		ei[EI_CLASS] = ELFCLASS32;
++		ei[EI_DATA] = ELFDATA2LSB;
 +	} else if (memcmp(ei, ELFMAG, SELFMAG) != 0) {
 +		fprintf(stderr, "Error: not ELF, nor Wasm\n");
  		return 1;
@@ -30,33 +118,3 @@ diff --git a/scripts/mod/mk_elfconfig.c b/scripts/mod/mk_elfconfig.c
  	switch (ei[EI_CLASS]) {
  	case ELFCLASS32:
  		printf("#define KERNEL_ELFCLASS ELFCLASS32\n");
-diff --git a/scripts/mod/modpost.c b/scripts/mod/modpost.c
---- a/scripts/mod/modpost.c
-+++ b/scripts/mod/modpost.c
-@@ -74,6 +74,8 @@ static unsigned int nr_unresolved;
- 
- #define MODULE_NAME_LEN (64 - sizeof(Elf_Addr))
- 
-+static void write_vmlinux_export_c_file(struct module *mod);
-+
- void modpost_log(bool is_error, const char *fmt, ...)
- {
- 	va_list arglist;
-@@ -421,6 +423,17 @@ static int parse_elf(struct elf_info *info, const char *filename)
- 		perror(filename);
- 		exit(1);
- 	}
-+
-+	/* Generate a dummy for vmlinux on Wasm. */
-+	if (strcmp(filename, "vmlinux.o") == 0 &&
-+	    info->size >= 4UL &&
-+	    memcmp(hdr, "\x00" "asm", 4UL) == 0) {
-+		struct module *mod =
-+			new_module(filename, strlen(filename) - strlen(".o"));
-+		write_vmlinux_export_c_file(mod);
-+		exit(0);
-+	}
-+
- 	info->hdr = hdr;
- 	if (info->size < sizeof(*hdr)) {
- 		/* file too small, assume this is an empty .o file */
