@@ -50,8 +50,9 @@ jobs:
           KW_LOCAL: "1"
           NITRO_PRESET: github-pages
           # Cloudflare gzips application/octet-stream and a gzipped 206 Range
-          # response fails in the browser; .zip is served uncompressed.
-          KW_DISTRO_SUFFIX: ".zip"
+          # response fails in the browser; .zip is served uncompressed. The
+          # .v2 bumps the URL past browsers that cached a bad pre-Worker range.
+          KW_DISTRO_SUFFIX: ".v2.zip"
           # Guest network through the Cloudflare Wisp Worker (cloudflare/wisp).
           KW_WISP: "wss://wisp.lodolite.studio/"
         run: |

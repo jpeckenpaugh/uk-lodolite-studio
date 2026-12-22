@@ -71,9 +71,11 @@ function originAllowed(request: Request, env: Env): boolean {
 	return allow.includes(origin);
 }
 
-function toBytes(data: unknown): Uint8Array | null {
+/** Workers deliver binary WebSocket messages as Blob (also accept ArrayBuffer, views and strings). */
+async function toBytes(data: unknown): Promise<Uint8Array | null> {
 	if (data instanceof ArrayBuffer) return new Uint8Array(data);
 	if (ArrayBuffer.isView(data)) return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+	if (typeof Blob !== "undefined" && data instanceof Blob) return new Uint8Array(await data.arrayBuffer());
 	if (typeof data === "string") return new TextEncoder().encode(data);
 	return null;
 }
@@ -97,6 +99,8 @@ export default {
 		server.accept();
 
 		const streams = new Map<number, Stream>();
+		// DATA can arrive right after CONNECT, before the TCP socket has opened.
+		const pending = new Map<number, Uint8Array[]>();
 		let wsOpen = true;
 
 		const send = (type: number, id: number, payload?: Uint8Array): void => {
@@ -122,6 +126,7 @@ export default {
 			if (st.closed) return;
 			st.closed = true;
 			streams.delete(id);
+			pending.delete(id);
 			st.writer.close().catch(() => {});
 			try {
 				st.socket.close();
@@ -135,37 +140,15 @@ export default {
 			cleanup(id, st);
 		};
 
-		const openTcp = async (id: number, host: string, port: number): Promise<void> => {
-			let socket: ReturnType<typeof connect>;
-			try {
-				socket = connect({ hostname: host, port });
-			} catch {
-				close(id, CLOSE_REFUSED);
-				return;
-			}
-			try {
-				await socket.opened;
-			} catch {
-				try {
-					socket.close();
-				} catch {
-					/* ignore */
-				}
-				close(id, CLOSE_REFUSED);
-				return;
-			}
-			if (!wsOpen || streams.has(id)) {
-				try {
-					socket.close();
-				} catch {
-					/* ignore */
-				}
-				return;
-			}
-			const st: Stream = { socket, writer: socket.writable.getWriter(), closed: false };
-			streams.set(id, st);
-			// The client starts with CREDIT from stream 0; refresh it per write below.
-			void pumpRemote(id, st);
+		const writeData = (id: number, st: Stream, payload: Uint8Array): void => {
+			// Write in order, then refresh the client's packet credit. The
+			// credit bounds how many DATA packets can queue in the writer.
+			void st.writer.write(payload).then(
+				() => {
+					if (!st.closed) sendContinue(id, CREDIT);
+				},
+				() => closeStream(id, st, CLOSE_NETWORK),
+			);
 		};
 
 		const pumpRemote = async (id: number, st: Stream): Promise<void> => {
@@ -199,11 +182,47 @@ export default {
 			}
 		};
 
-		// Initial per-stream packet credit (stream 0).
-		sendContinue(0, CREDIT);
+		const openTcp = async (id: number, host: string, port: number): Promise<void> => {
+			let socket: ReturnType<typeof connect>;
+			try {
+				socket = connect({ hostname: host, port });
+			} catch {
+				pending.delete(id);
+				close(id, CLOSE_REFUSED);
+				return;
+			}
+			try {
+				await socket.opened;
+			} catch {
+				pending.delete(id);
+				try {
+					socket.close();
+				} catch {
+					/* ignore */
+				}
+				close(id, CLOSE_REFUSED);
+				return;
+			}
+			if (!wsOpen || streams.has(id)) {
+				pending.delete(id);
+				try {
+					socket.close();
+				} catch {
+					/* ignore */
+				}
+				return;
+			}
+			const st: Stream = { socket, writer: socket.writable.getWriter(), closed: false };
+			streams.set(id, st);
+			// The client starts with CREDIT from stream 0; refresh it per write below.
+			void pumpRemote(id, st);
+			const queued = pending.get(id);
+			pending.delete(id);
+			if (queued) for (const payload of queued) writeData(id, st, payload);
+		};
 
-		server.addEventListener("message", (event) => {
-			const m = toBytes(event.data);
+		const handleMessage = async (data: unknown): Promise<void> => {
+			const m = await toBytes(data);
 			if (!m || m.length < 5) return;
 			const dv = new DataView(m.buffer, m.byteOffset, m.byteLength);
 			const id = dv.getUint32(1, true);
@@ -232,18 +251,16 @@ export default {
 					break;
 				}
 				case TYPE_DATA: {
-					const st = streams.get(id);
-					if (!st || st.closed) return;
 					const payload = m.slice(5);
 					if (!payload.length) return;
-					// Write in order, then refresh the client's packet credit. The
-					// credit bounds how many DATA packets can queue in the writer.
-					void st.writer.write(payload).then(
-						() => {
-							if (!st.closed) sendContinue(id, CREDIT);
-						},
-						() => closeStream(id, st, CLOSE_NETWORK),
-					);
+					const st = streams.get(id);
+					if (!st || st.closed) {
+						let q = pending.get(id);
+						if (!q) pending.set(id, (q = []));
+						if (q.length < 256) q.push(payload);
+						return;
+					}
+					writeData(id, st, payload);
 					break;
 				}
 				case TYPE_CLOSE: {
@@ -254,6 +271,16 @@ export default {
 				default:
 					break;
 			}
+		};
+
+		// Initial per-stream packet credit (stream 0).
+		sendContinue(0, CREDIT);
+
+		// Serialize message handling so Blob decoding and socket writes stay in order.
+		let queue = Promise.resolve();
+		server.addEventListener("message", (event) => {
+			const data = event.data;
+			queue = queue.then(() => handleMessage(data)).catch(() => {});
 		});
 
 		const shutdown = (): void => {
