@@ -50,9 +50,9 @@ output signals and the waiting bytes.
 diff --git a/drivers/tty/serial/Kconfig b/drivers/tty/serial/Kconfig
 --- a/drivers/tty/serial/Kconfig
 +++ b/drivers/tty/serial/Kconfig
-@@ -1593,6 +1593,17 @@ config SERIAL_NUVOTON_MA35D1_CONSOLE
- 	  but you can alter that using a kernel command line option such as
- 	  "console=ttyNVTx".
+@@ -1620,6 +1620,17 @@ config SERIAL_ESP32_ACM
+ 	  snippet may be used:
+ 	    earlycon=esp32s3acm,mmio32,0x60038000
  
 +config SERIAL_KWSERIAL
 +	bool "unkernel host serial ports"
@@ -71,7 +71,7 @@ diff --git a/drivers/tty/serial/Kconfig b/drivers/tty/serial/Kconfig
 diff --git a/drivers/tty/serial/Makefile b/drivers/tty/serial/Makefile
 --- a/drivers/tty/serial/Makefile
 +++ b/drivers/tty/serial/Makefile
-@@ -98,3 +98,4 @@ obj-$(CONFIG_SERIAL_MCTRL_GPIO)	+= serial_mctrl_gpio.o
+@@ -100,3 +100,4 @@ obj-$(CONFIG_SERIAL_MCTRL_GPIO)	+= serial_mctrl_gpio.o
  
  obj-$(CONFIG_KGDB_SERIAL_CONSOLE) += kgdboc.o
  obj-$(CONFIG_SERIAL_NUVOTON_MA35D1) += ma35d1_serial.o
