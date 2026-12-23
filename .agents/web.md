@@ -210,6 +210,8 @@ lines of `=`). Building or deploying the page needs no kernel toolchain.
   optional Tiny Core 17.0 erofs from fork `tinycore-v0.1`; default
   `alpine`), **Linux 5.15.227** (experimental; fork `linux5-v0.1` bundle,
   Alpine erofs and distros.json; staged only if all three download; default
+  `alpine`), **Linux 4.19.325** (experimental; fork `linux4-v0.1` bundle,
+  Alpine ext4 and distros.json; staged only if all three download; default
   `alpine`) and **Linux 3.18.140** (experimental; fork `linux3-v0.1`
   bundle, Alpine ext4 and distros.json; staged only if all three download;
   default `alpine`). Optional entries are omitted with a warning when their

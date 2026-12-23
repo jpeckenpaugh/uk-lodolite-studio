@@ -111,7 +111,7 @@ layout), `KW_DISTRO_TRACE=1` (boot the image here and record
 `distro/NAME/boot-files` again: what a boot reads, laid out first in the
 erofs image; and `warm-files`, where the distro has a warm set),
 `KW_PREFETCH_WHOLE_MAX`. `KW_DISTRO_FORMATS=ext4` builds only the ext4
-images (required for Linux 3.18's Alpine image).
+images (required for Linux 3.18's and 4.19's Alpine images).
 
 Pins live in `guest/**/pins.sh` (`guest/tools/pins.sh`: erofs-utils, lz4,
 zstd; each `distro/NAME/pins.sh`: its upstream image/tarball and packages,

@@ -14,7 +14,7 @@
 #   kernel/build.sh [toolchain|binaryen|kernel|smp|lower|datadisk|base|distro|stats|patches|all]  (default: all)
 #
 # `patches` exports the commits of the kernel tree ($KSRC, what it has
-# checked out) on $LINUX_BASE to kernel/patches/<series> (linux-3.18 for 3.18)
+# checked out) on $LINUX_BASE to kernel/patches/<series> (linux-3.18 / linux-4.19)
 # (kernel/tools/export-patches.sh).
 #
 # `all` is idempotent: finished steps are skipped or rebuilt incrementally.
@@ -112,7 +112,8 @@ what="${1:-all}"
 use_real_host_tools
 
 # Kernel series: 5.15.227 is the default (origin/main); KERNEL_SERIES=3.18
-# selects the Linux 3.18.140 backport (patches/linux-3.18). A fresh tree is
+# selects the Linux 3.18.140 backport (patches/linux-3.18); KERNEL_SERIES=4.19
+# selects the Linux 4.19.325 backport (patches/linux-4.19). A fresh tree is
 # fetched from kernel.org by exact commit (shallow); KSRC may point at an
 # existing tree of the same series.
 KERNEL_SERIES="${KERNEL_SERIES:-5.15}"
@@ -128,8 +129,13 @@ case "$KERNEL_SERIES" in
 	LINUX_BASE="${LINUX_BASE:-d212db1ffd40f5cadcde6910e0271bcbb45d221f}"
 	patches_name=linux-3.18
 	;;
+4.19)
+	# 4.19.325 is the final 4.19 LTS release (tag v4.19.325).
+	LINUX_BASE="${LINUX_BASE:-a67e7cdde7cc7984ae24c3c81a70dc1aa34424b1}"
+	patches_name=linux-4.19
+	;;
 *)
-	echo "kernel/build.sh: unknown KERNEL_SERIES '$KERNEL_SERIES' (5.15 or 3.18)" >&2
+	echo "kernel/build.sh: unknown KERNEL_SERIES '$KERNEL_SERIES' (5.15, 4.19 or 3.18)" >&2
 	exit 2
 	;;
 esac
@@ -383,16 +389,18 @@ build_kernel() {
 	kernel_stamps
 	kwemu="$(kwemu_obj "$variant")" || exit 1
 	local make_cmd
-	if [ "$KERNEL_SERIES" = 3.18 ]; then
-		# 3.18 kbuild has no LLVM=1 support: pass the toolchain wrappers and
-		# the host compiler explicitly. The fake-llvm wrapper finds the real
-		# tools through REAL_LLVM; LDFLAGS=-mwasm64 reaches subdir built-in.o links.
+	if [ "$KERNEL_SERIES" = 3.18 ] || [ "$KERNEL_SERIES" = 4.19 ]; then
+		# 3.18/4.19 kbuild has no usable LLVM=path support: pass the toolchain
+		# wrappers and the host compiler explicitly. The fake-llvm wrapper finds
+		# the real tools through REAL_LLVM; LDFLAGS=-mwasm64 reaches subdir
+		# built-in.o links.
 		local ff="$root/kernel/tools/fake-llvm"
 		export REAL_LLVM="$toolchain"
 		make_cmd=(make -C "$ksrc" O="$out" ARCH=wasm
 			CC="$ff/clang" LD="$ff/ld.lld" AR="$ff/llvm-ar" NM="$ff/llvm-nm"
 			OBJCOPY="$ff/llvm-objcopy" OBJDUMP="$ff/llvm-objdump"
-			STRIP="$ff/llvm-strip"
+			STRIP="$ff/llvm-strip" READELF="$ff/llvm-readelf"
+			LLVM_IAS=1
 			HOSTCC=gcc HOSTCFLAGS="-fcommon -Wall" LDFLAGS=-mwasm64
 			KWEMU="$kwemu")
 	else
@@ -409,10 +417,10 @@ build_kernel() {
 		[ "$ksrc/arch/wasm/configs/$f" -nt "$out/.config" ] && stale=1
 	done
 	if [ -n "$stale" ]; then
-		if [ "$KERNEL_SERIES" = 3.18 ]; then
+		if [ "$KERNEL_SERIES" = 3.18 ] || [ "$KERNEL_SERIES" = 4.19 ]; then
 			"${make_cmd[@]}" "${frags[0]}"
 			if [ ${#frags[@]} -gt 1 ]; then
-				# 3.18 kbuild does not merge extra config fragments itself.
+				# 3.18/4.19 kbuild does not merge extra config fragments itself.
 				local mf=()
 				for f in "${frags[@]:1}"; do mf+=("$ksrc/arch/wasm/configs/$f"); done
 				(cd "$ksrc" && ARCH=wasm scripts/kconfig/merge_config.sh -m -O "$out" "$out/.config" "${mf[@]}") || exit 1
@@ -484,9 +492,9 @@ lower_kernel() {
 		fi
 		return 1
 	fi
-	if [ "$KERNEL_SERIES" = 3.18 ]; then
-		# 3.18's wasm-ld can emit a name section whose function-name count
-		# disagrees with its entries; wasm-opt refuses that module.
+	if [ "$KERNEL_SERIES" = 3.18 ] || [ "$KERNEL_SERIES" = 4.19 ]; then
+		# 3.18/4.19's wasm-ld can emit a name section whose function-name
+		# count disagrees with its entries; wasm-opt refuses that module.
 		python3 "$root/kernel/tools/fix-wasm-name-count.py" "$k/vmlinux"
 	fi
 	# -g keeps the name section (function names in traps and stack dumps).

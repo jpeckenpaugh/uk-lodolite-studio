@@ -19,7 +19,9 @@ Main's default series is Linux 5.15.227 (`9bdc23a21e3`), base from
 kernel.org plus one commit per patch in `kernel/patches/linux/` (75),
 applied in the order of its `series` file. `KERNEL_SERIES=3.18` selects
 Linux 3.18.140 (`d212db1ffd40`) and `kernel/patches/linux-3.18/`
-([LINUX3.18.md](../kernel/LINUX3.18.md)); Linux 7.3.8 (stable) and
+([LINUX3.18.md](../kernel/LINUX3.18.md)); `KERNEL_SERIES=4.19` selects
+Linux 4.19.325 (`a67e7cdde7cc`) and `kernel/patches/linux-4.19/`
+([LINUX4.19.md](../kernel/LINUX4.19.md)); Linux 7.3.8 (stable) and
 6.18.70 (experimental, `l6/integration`) are other release-catalog/branch
 lines not built by main's selector ([LINUX6.md](../kernel/LINUX6.md)).
 On a fresh clone build.sh (`prepare_kernel_tree`) creates the branch with
@@ -84,7 +86,8 @@ kernel/build.sh patches  # kernel/tools/export-patches.sh: the patches and serie
   1 when DIR is not the export.
 - To check that the series applies to a clean base (5.15 default shown;
   use `d212db1ffd40` and `kernel/patches/linux-3.18/` with
-  `KERNEL_SERIES=3.18`):
+  `KERNEL_SERIES=3.18`, or `a67e7cdde7cc` and
+  `kernel/patches/linux-4.19/` with `KERNEL_SERIES=4.19`):
   `git -C vendor/src/linux-wasm-kernel worktree add /path/x 9bdc23a21e3dd189f7352bc41f3c7f225a21ec07 && git -C /path/x am $(sed "s|^|$PWD/kernel/patches/linux/|" kernel/patches/linux/series)`,
   built with `KSRC=/path/x KOUT=vendor/build/kernel-x kernel/build.sh kernel`.
 - Kbuild runs the toolchain through

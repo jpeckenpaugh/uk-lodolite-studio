@@ -20,8 +20,9 @@ to the edge cases. Only user programs are emulated: unmodified aarch64
 LibreELEC's Kodi run as they are.
 
 The source builds Linux 5.15.227 by default (`KERNEL_SERIES=3.18` builds
-3.18.140); the page's catalog offers Linux 7.3.8 (stable), 6.18.70,
-5.15.227 and 3.18.140 (experimental).
+3.18.140 and `KERNEL_SERIES=4.19` builds 4.19.325); the page's catalog
+offers Linux 7.3.8 (stable), 6.18.70, 5.15.227, 4.19.325 and 3.18.140
+(experimental).
 
 [Open a page](#-try-it-in-the-browser) and you have a Linux machine with a
 shell, a package manager, a persistent disk, internet access, and a screen
@@ -154,12 +155,12 @@ overlayfs, behaves as it does on a server, because it runs the same code.
 
 Open **[unkernel.dev](https://unkernel.dev/)**. On a multi-kernel build the
 first load shows **Choose a machine**, with the catalog: Linux 7.3.8
-(stable), 6.18.70, 5.15.227 and 3.18.140 (experimental). Pick a kernel and
-distro, optionally remember the choice in the browser, and Boot; the
-catalog defaults to Debian 13 on Linux 7.3 and Alpine 3.24 on 6.18, 5.15
-and 3.18. The Linux 7.3 catalog offers Alpine 3.24, Debian 13 and
-LibreELEC 12 (Kodi); 6.18 adds Tiny Core 17.0; 5.15 and 3.18 offer Alpine
-3.24 (ext4 on 3.18). A desktop appears after a download of about 10 MB,
+(stable), 6.18.70, 5.15.227, 4.19.325 and 3.18.140 (experimental). Pick a
+kernel and distro, optionally remember the choice in the browser, and
+Boot; the catalog defaults to Debian 13 on Linux 7.3 and Alpine 3.24 on
+6.18, 5.15, 4.19 and 3.18. The Linux 7.3 catalog offers Alpine 3.24,
+Debian 13 and LibreELEC 12 (Kodi); 6.18 adds Tiny Core 17.0; 5.15 offers
+Alpine 3.24; 4.19 and 3.18 offer Alpine 3.24 (ext4 on 4.19 and 3.18). A desktop appears after a download of about 10 MB,
 with a shell in its Terminal window. Your changes
 are saved in the browser. The Dock opens the apps (so do ⌘K on a Mac and
 Ctrl-Shift-O elsewhere); Settings has the options and export or reset for
@@ -175,7 +176,7 @@ The page takes a few URL parameters:
 | Parameter | Does |
 | --- | --- |
 | `?choose=1` | Show the chooser again (multi-kernel builds) |
-| `?kernel=<id>` | Boot a catalog kernel: `linux-7.3`, `linux-6.18`, `linux-5.15` or `linux-3.18` |
+| `?kernel=<id>` | Boot a catalog kernel: `linux-7.3`, `linux-6.18`, `linux-5.15`, `linux-4.19` or `linux-3.18` |
 | `?boot=1` | Skip the chooser when no kernel is saved; boot the default kernel |
 | `?distro=<name>` | Boot a distro image by name (or `none` for the base shell) |
 | `?mem=512` | Guest memory in MiB |
@@ -1083,7 +1084,8 @@ The build makes the kernel bundle `vendor/build/bundle/unkernel.wasm` and
 the distro images
 `vendor/build/distro/{alpine,debian,libreelec,tinycore}.{erofs,ext4}` with
 their index `distros.json`; a source checkout uses those and never downloads
-them. `KERNEL_SERIES=3.18 kernel/build.sh` builds Linux 3.18.140 instead of
+them. `KERNEL_SERIES=3.18 kernel/build.sh` builds Linux 3.18.140 and
+`KERNEL_SERIES=4.19 kernel/build.sh` builds Linux 4.19.325 instead of
 the default 5.15.227. [guest/README.md](guest/README.md) describes the base
 system and how to add a distro.
 
@@ -1149,9 +1151,11 @@ the page at `/licenses.md`, lists what is not unkernel's, with the notices
 its licenses ask for. The distro images (Alpine, Debian, LibreELEC and
 Tiny Core) hold the distributions' packages, which keep their own
 licenses. The kernel's source is Linux 5.15.227 (the default) plus
-[kernel/patches/linux](kernel/patches/linux), or Linux 3.18.140 with
+[kernel/patches/linux](kernel/patches/linux), Linux 3.18.140 with
 `KERNEL_SERIES=3.18` plus
-[kernel/patches/linux-3.18](kernel/patches/linux-3.18) (`arch/wasm` is
+[kernel/patches/linux-3.18](kernel/patches/linux-3.18), or Linux 4.19.325
+with `KERNEL_SERIES=4.19` plus
+[kernel/patches/linux-4.19](kernel/patches/linux-4.19) (`arch/wasm` is
 based on linux-wasm's); the page's catalog also serves Linux 7.3.8 and
 6.18.70. Those patches and
 `kernel/tools/fake-llvm` are GPL-2.0-only, and the patches in

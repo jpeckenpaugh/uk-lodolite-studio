@@ -1,0 +1,706 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: unkernel <unkernel@localhost>
+Date: Wed, 23 Dec 2026 01:34:27 +0000
+Subject: [PATCH] wip: linux 4.19 boot to init (vmalloc flat, rcu, uaccess,
+ siginfo, idle)
+
+---
+ arch/wasm/Kconfig                    |   3 +
+ arch/wasm/include/asm/uaccess.h      |  13 +
+ arch/wasm/include/uapi/asm/siginfo.h |  24 ++
+ arch/wasm/kernel/irq.c               |   6 +-
+ arch/wasm/kernel/setup.c             |   4 +
+ arch/wasm/mm/fault.c                 |  15 +
+ arch/wasm/mm/init.c                  |  36 ++-
+ kernel/rcu/Kconfig                   |   4 +-
+ mm/Kconfig                           |  12 +-
+ mm/Makefile                          |  10 +-
+ mm/vmalloc-flat.c                    | 399 +++++++++++++++++++++++++++
+ 11 files changed, 517 insertions(+), 9 deletions(-)
+ create mode 100644 arch/wasm/include/uapi/asm/siginfo.h
+ create mode 100644 mm/vmalloc-flat.c
+
+diff --git a/arch/wasm/Kconfig b/arch/wasm/Kconfig
+--- a/arch/wasm/Kconfig
++++ b/arch/wasm/Kconfig
+@@ -112,3 +112,6 @@ config PGTABLE_LEVELS
+ 	default 4
+ 
+ endmenu
++
++config RWSEM_XCHGADD_ALGORITHM
++	def_bool y
+diff --git a/arch/wasm/include/asm/uaccess.h b/arch/wasm/include/asm/uaccess.h
+--- a/arch/wasm/include/asm/uaccess.h
++++ b/arch/wasm/include/asm/uaccess.h
+@@ -53,6 +53,11 @@ unsigned long __clear_user(void __user *to, unsigned long n);
+  */
+ void *kw_user_addr(const void __user *uaddr, size_t len, bool write);
+ 
++static inline bool kw_uaccess_kernel(void)
++{
++	return segment_eq(get_fs(), KERNEL_DS);
++}
++
+ /*
+  * get_user() and put_user(): an aligned 1, 2, 4 or 8 bytes never crosses a
+  * page, so it is one load or store through kw_user_addr(), single-copy
+@@ -63,6 +68,10 @@ void *kw_user_addr(const void __user *uaddr, size_t len, bool write);
+  */
+ static inline int __get_user_fn(size_t size, const void __user *from, void *to)
+ {
++	if (unlikely(kw_uaccess_kernel())) {
++		memcpy(to, from, size);
++		return 0;
++	}
+ 	if (likely(!((unsigned long)from & (size - 1)))) {
+ 		const void *p = kw_user_addr(from, size, false);
+ 
+@@ -89,6 +98,10 @@ static inline int __get_user_fn(size_t size, const void __user *from, void *to)
+ 
+ static inline int __put_user_fn(size_t size, void __user *to, void *from)
+ {
++	if (unlikely(kw_uaccess_kernel())) {
++		memcpy(to, from, size);
++		return 0;
++	}
+ 	if (likely(!((unsigned long)to & (size - 1)))) {
+ 		void *p = kw_user_addr(to, size, true);
+ 
+diff --git a/arch/wasm/include/uapi/asm/siginfo.h b/arch/wasm/include/uapi/asm/siginfo.h
+new file mode 100644
+--- /dev/null
++++ b/arch/wasm/include/uapi/asm/siginfo.h
+@@ -0,0 +1,24 @@
++/* SPDX-License-Identifier: GPL-2.0 WITH Linux-syscall-note */
++/*
++ * Copyright (C) 2012 ARM Ltd.
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License version 2 as
++ * published by the Free Software Foundation.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
++ */
++#ifndef __ASM_SIGINFO_H
++#define __ASM_SIGINFO_H
++
++#define __ARCH_SI_PREAMBLE_SIZE	(4 * sizeof(int))
++
++#include <asm-generic/siginfo.h>
++
++#endif
+diff --git a/arch/wasm/kernel/irq.c b/arch/wasm/kernel/irq.c
+--- a/arch/wasm/kernel/irq.c
++++ b/arch/wasm/kernel/irq.c
+@@ -318,8 +318,10 @@ void arch_cpu_idle(void)
+ 	 */
+ 	if (unlikely(READ_ONCE(kw_park_final))) {
+ #ifdef CONFIG_SMP
+-		if (kw_park_rendezvous())
++		if (kw_park_rendezvous()) {
++			local_irq_enable();
+ 			return;
++		}
+ 		/* Held for a while, perhaps: the timer may be due by now. */
+ 		timeout = wasm_timer_timeout();
+ 		if (timeout < 0 || timeout > KW_PARK_POLL_NS)
+@@ -328,6 +330,7 @@ void arch_cpu_idle(void)
+ 		state = irqentry_enter(&regs);
+ 		kw_park_idle();
+ 		irqentry_exit(&regs, state);
++		local_irq_enable();
+ 		return;
+ #endif
+ 	}
+@@ -351,6 +354,7 @@ void arch_cpu_idle(void)
+ 	state = irqentry_enter(&regs);
+ 	wasm_poll_irqs(&regs);
+ 	irqentry_exit(&regs, state);
++	local_irq_enable();
+ }
+ 
+ #ifdef CONFIG_SMP
+diff --git a/arch/wasm/kernel/setup.c b/arch/wasm/kernel/setup.c
+--- a/arch/wasm/kernel/setup.c
++++ b/arch/wasm/kernel/setup.c
+@@ -75,3 +75,7 @@ void __init setup_arch(char **cmdline_p)
+ 	setup_boot_rng();
+ 	kw_smp_init_cpus();
+ }
++
++void __init trap_init(void)
++{
++}
+diff --git a/arch/wasm/mm/fault.c b/arch/wasm/mm/fault.c
+--- a/arch/wasm/mm/fault.c
++++ b/arch/wasm/mm/fault.c
+@@ -321,6 +321,11 @@ unsigned long raw_copy_from_user(void *to, const void __user *from,
+ {
+ 	unsigned long addr = (unsigned long)from;
+ 
++	if (unlikely(kw_uaccess_kernel())) {
++		memcpy(to, from, n);
++		return 0;
++	}
++
+ 	while (n) {
+ 		unsigned long len = chunk_len(addr, n);
+ 		void *p = kw_user_addr((void __user *)addr, len, false);
+@@ -341,6 +346,11 @@ unsigned long raw_copy_to_user(void __user *to, const void *from,
+ {
+ 	unsigned long addr = (unsigned long)to;
+ 
++	if (unlikely(kw_uaccess_kernel())) {
++		memcpy(to, from, n);
++		return 0;
++	}
++
+ 	while (n) {
+ 		unsigned long len = chunk_len(addr, n);
+ 		void *p = kw_user_addr((void __user *)addr, len, true);
+@@ -360,6 +370,11 @@ unsigned long __clear_user(void __user *to, unsigned long n)
+ {
+ 	unsigned long addr = (unsigned long)to;
+ 
++	if (unlikely(kw_uaccess_kernel())) {
++		memset(to, 0, n);
++		return 0;
++	}
++
+ 	while (n) {
+ 		unsigned long len = chunk_len(addr, n);
+ 		void *p = kw_user_addr((void __user *)addr, len, true);
+diff --git a/arch/wasm/mm/init.c b/arch/wasm/mm/init.c
+--- a/arch/wasm/mm/init.c
++++ b/arch/wasm/mm/init.c
+@@ -4,6 +4,7 @@
+ #include <linux/init.h>
+ #include <linux/memblock.h>
+ #include <linux/mm.h>
++#include <linux/bootmem.h>
+ #include <linux/export.h>
+ #include <asm/page.h>
+ #include <asm/pgalloc.h>
+@@ -25,10 +26,31 @@ EXPORT_SYMBOL(pfn_valid);
+ 
+ void __init paging_init(void)
+ {
+-	unsigned long zones_size[MAX_NR_ZONES] = { 0 };
++	unsigned long min = PFN_UP(memory_start);
++	unsigned long max = PFN_DOWN(memory_end);
++	unsigned long zone_size[MAX_NR_ZONES] = { 0 };
++	unsigned long zhole_size[MAX_NR_ZONES] = { 0 };
++	struct memblock_region *reg;
+ 
+-	zones_size[ZONE_NORMAL] = memory_end >> PAGE_SHIFT;
+-	free_area_init(zones_size);
++	zone_size[ZONE_NORMAL] = max - min;
++	memcpy(zhole_size, zone_size, sizeof(zhole_size));
++	for_each_memblock(memory, reg) {
++		unsigned long start = memblock_region_memory_base_pfn(reg);
++		unsigned long end = memblock_region_memory_end_pfn(reg);
++
++		if (start < max && end > min)
++			zhole_size[ZONE_NORMAL] -=
++				min(end, max) - max(start, min);
++	}
++	free_area_init_node(0, zone_size, min, zhole_size);
++	max_pfn = max_low_pfn = max;
++}
++
++void __init mem_init(void)
++{
++	set_max_mapnr(pfn_to_page(max_pfn) - mem_map);
++	free_all_bootmem();
++	mem_init_print_info(NULL);
+ }
+ 
+ pgd_t *pgd_alloc(struct mm_struct *mm)
+@@ -41,3 +63,11 @@ void pgd_free(struct mm_struct *mm, pgd_t *pgd)
+ 	free_page((unsigned long)pgd);
+ }
+ 
++
++void free_initmem(void)
++{
++}
++
++void free_initrd_mem(unsigned long start, unsigned long end)
++{
++}
+diff --git a/kernel/rcu/Kconfig b/kernel/rcu/Kconfig
+--- a/kernel/rcu/Kconfig
++++ b/kernel/rcu/Kconfig
+@@ -6,7 +6,7 @@ menu "RCU Subsystem"
+ 
+ config TREE_RCU
+ 	bool
+-	default y if !PREEMPT && SMP
++	default y if !PREEMPT && (SMP || WASM)
+ 	help
+ 	  This option selects the RCU implementation that is
+ 	  designed for very large SMP system with hundreds or
+@@ -27,7 +27,7 @@ config PREEMPT_RCU
+ 
+ config TINY_RCU
+ 	bool
+-	default y if !PREEMPT && !SMP
++	default y if !PREEMPT && !SMP && !WASM
+ 	help
+ 	  This option selects the RCU implementation that is
+ 	  designed for UP systems from which real-time response
+diff --git a/mm/Kconfig b/mm/Kconfig
+--- a/mm/Kconfig
++++ b/mm/Kconfig
+@@ -432,10 +432,18 @@ config	TRANSPARENT_HUGE_PAGECACHE
+ 	depends on TRANSPARENT_HUGEPAGE
+ 
+ #
+-# UP and nommu archs use km based percpu allocator
++# MMU architectures that cannot remap kernel memory (no aliasing, e.g. wasm):
++# vmalloc() returns direct-mapped memory as on !MMU.
++#
++config VMALLOC_FLAT
++	bool
++
++#
++# UP and nommu archs use km based percpu allocator, and so do SMP archs
++# whose vmalloc returns directly mapped memory (VMALLOC_FLAT).
+ #
+ config NEED_PER_CPU_KM
+-	depends on !SMP
++	depends on !SMP || !MMU || VMALLOC_FLAT
+ 	bool
+ 	default y
+ 
+diff --git a/mm/Makefile b/mm/Makefile
+--- a/mm/Makefile
++++ b/mm/Makefile
+@@ -25,7 +25,15 @@ mmu-y			:= nommu.o
+ mmu-$(CONFIG_MMU)	:= gup.o highmem.o memory.o mincore.o \
+ 			   mlock.o mmap.o mprotect.o mremap.o msync.o \
+ 			   page_vma_mapped.o pagewalk.o pgtable-generic.o \
+-			   rmap.o vmalloc.o
++			   rmap.o
++
++ifdef CONFIG_MMU
++ifdef CONFIG_VMALLOC_FLAT
++mmu-y			+= vmalloc-flat.o
++else
++mmu-y			+= vmalloc.o
++endif
++endif
+ 
+ 
+ ifdef CONFIG_CROSS_MEMORY_ATTACH
+diff --git a/mm/vmalloc-flat.c b/mm/vmalloc-flat.c
+new file mode 100644
+--- /dev/null
++++ b/mm/vmalloc-flat.c
+@@ -0,0 +1,399 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * vmalloc for MMU kernels that cannot remap kernel memory (wasm: the kernel
++ * runs in Wasm linear memory with no hardware MMU, so there is no way to
++ * alias pages into a separate virtual range).
++ *
++ * As on !MMU, vmalloc() hands out physically contiguous, directly mapped
++ * memory from the slab/page allocator and is_vmalloc_addr() is always false,
++ * so kvfree()/vfree() and friends all end up in kfree(). vmap() of
++ * non-contiguous pages is impossible and fails.
++ *
++ * Mostly lifted from mm/nommu.c.
++ */
++
++#include <linux/export.h>
++#include <linux/mm.h>
++#include <linux/sched.h>
++#include <linux/mman.h>
++#include <linux/highmem.h>
++#include <linux/slab.h>
++#include <linux/vmalloc.h>
++
++void vfree(const void *addr)
++{
++	kfree(addr);
++}
++EXPORT_SYMBOL(vfree);
++
++void *__vmalloc(unsigned long size, gfp_t gfp_mask, pgprot_t prot)
++{
++	/*
++	 *  You can't specify __GFP_HIGHMEM with kmalloc() since kmalloc()
++	 *  returns only a logical address.
++	 */
++	return kmalloc(size, (gfp_mask | __GFP_COMP) & ~__GFP_HIGHMEM);
++}
++EXPORT_SYMBOL(__vmalloc);
++
++void *__vmalloc_node_range(unsigned long size, unsigned long align,
++			unsigned long start, unsigned long end, gfp_t gfp_mask,
++			pgprot_t prot, unsigned long vm_flags, int node,
++			const void *caller)
++{
++	return __vmalloc(size, gfp_mask, prot);
++}
++
++void *__vmalloc_node_flags_caller(unsigned long size, int node, gfp_t flags,
++				  void *caller)
++{
++	return __vmalloc(size, flags, PAGE_KERNEL);
++}
++
++void *vmalloc_user(unsigned long size)
++{
++	return __vmalloc(size, GFP_KERNEL | __GFP_HIGHMEM | __GFP_ZERO,
++			PAGE_KERNEL);
++}
++EXPORT_SYMBOL(vmalloc_user);
++
++struct page *vmalloc_to_page(const void *addr)
++{
++	return virt_to_page(addr);
++}
++EXPORT_SYMBOL(vmalloc_to_page);
++
++unsigned long vmalloc_to_pfn(const void *addr)
++{
++	return page_to_pfn(virt_to_page(addr));
++}
++EXPORT_SYMBOL(vmalloc_to_pfn);
++
++long vread(char *buf, char *addr, unsigned long count)
++{
++	/* Don't allow overflow */
++	if ((unsigned long) buf + count < count)
++		count = -(unsigned long) buf;
++
++	memcpy(buf, addr, count);
++	return count;
++}
++
++long vwrite(char *buf, char *addr, unsigned long count)
++{
++	/* Don't allow overflow */
++	if ((unsigned long) addr + count < count)
++		count = -(unsigned long) addr;
++
++	memcpy(addr, buf, count);
++	return count;
++}
++
++/*
++ *	vmalloc  -  allocate virtually contiguous memory
++ *
++ *	@size:		allocation size
++ *
++ *	Allocate enough pages to cover @size from the page level
++ *	allocator and map them into contiguous kernel virtual space.
++ *
++ *	For tight control over page level allocator and protection flags
++ *	use __vmalloc() instead.
++ */
++void *vmalloc(unsigned long size)
++{
++	return __vmalloc(size, GFP_KERNEL | __GFP_HIGHMEM, PAGE_KERNEL);
++}
++EXPORT_SYMBOL(vmalloc);
++
++/*
++ *	vzalloc - allocate virtually contiguous memory with zero fill
++ *
++ *	@size:		allocation size
++ *
++ *	Allocate enough pages to cover @size from the page level
++ *	allocator and map them into contiguous kernel virtual space.
++ *	The memory allocated is set to zero.
++ *
++ *	For tight control over page level allocator and protection flags
++ *	use __vmalloc() instead.
++ */
++void *vzalloc(unsigned long size)
++{
++	return __vmalloc(size, GFP_KERNEL | __GFP_HIGHMEM | __GFP_ZERO,
++			PAGE_KERNEL);
++}
++EXPORT_SYMBOL(vzalloc);
++
++/**
++ * vmalloc_node - allocate memory on a specific node
++ * @size:	allocation size
++ * @node:	numa node
++ *
++ * Allocate enough pages to cover @size from the page level
++ * allocator and map them into contiguous kernel virtual space.
++ *
++ * For tight control over page level allocator and protection flags
++ * use __vmalloc() instead.
++ */
++void *vmalloc_node(unsigned long size, int node)
++{
++	return vmalloc(size);
++}
++EXPORT_SYMBOL(vmalloc_node);
++
++/**
++ * vzalloc_node - allocate memory on a specific node with zero fill
++ * @size:	allocation size
++ * @node:	numa node
++ *
++ * Allocate enough pages to cover @size from the page level
++ * allocator and map them into contiguous kernel virtual space.
++ * The memory allocated is set to zero.
++ *
++ * For tight control over page level allocator and protection flags
++ * use __vmalloc() instead.
++ */
++void *vzalloc_node(unsigned long size, int node)
++{
++	return vzalloc(size);
++}
++EXPORT_SYMBOL(vzalloc_node);
++
++#ifndef PAGE_KERNEL_EXEC
++# define PAGE_KERNEL_EXEC PAGE_KERNEL
++#endif
++
++/**
++ *	vmalloc_exec  -  allocate virtually contiguous, executable memory
++ *	@size:		allocation size
++ *
++ *	Kernel-internal function to allocate enough pages to cover @size
++ *	the page level allocator and map them into contiguous and
++ *	executable kernel virtual space.
++ *
++ *	For tight control over page level allocator and protection flags
++ *	use __vmalloc() instead.
++ */
++
++void *vmalloc_exec(unsigned long size)
++{
++	return __vmalloc(size, GFP_KERNEL | __GFP_HIGHMEM, PAGE_KERNEL_EXEC);
++}
++
++/**
++ * vmalloc_32  -  allocate virtually contiguous memory (32bit addressable)
++ *	@size:		allocation size
++ *
++ *	Allocate enough 32bit PA addressable pages to cover @size from the
++ *	page level allocator and map them into contiguous kernel virtual space.
++ */
++void *vmalloc_32(unsigned long size)
++{
++	return __vmalloc(size, GFP_KERNEL, PAGE_KERNEL);
++}
++EXPORT_SYMBOL(vmalloc_32);
++
++/**
++ * vmalloc_32_user - allocate zeroed virtually contiguous 32bit memory
++ *	@size:		allocation size
++ *
++ * The resulting memory area is 32bit addressable and zeroed so it can be
++ * mapped to userspace without leaking data.
++ *
++ * VM_USERMAP is set on the corresponding VMA so that subsequent calls to
++ * remap_vmalloc_range() are permissible.
++ */
++void *vmalloc_32_user(unsigned long size)
++{
++	return vmalloc_user(size);
++}
++EXPORT_SYMBOL(vmalloc_32_user);
++
++static bool pages_contiguous(struct page **pages, unsigned int count)
++{
++	unsigned int i;
++
++	for (i = 1; i < count; i++)
++		if (page_to_pfn(pages[i]) != page_to_pfn(pages[0]) + i)
++			return false;
++	return true;
++}
++
++void *vmap(struct page **pages, unsigned int count, unsigned long flags,
++	   pgprot_t prot)
++{
++	if (count && pages_contiguous(pages, count))
++		return page_address(pages[0]);
++	WARN_ONCE(1, "vmap: cannot map %u non-contiguous pages\n", count);
++	return NULL;
++}
++EXPORT_SYMBOL(vmap);
++
++void vunmap(const void *addr)
++{
++}
++EXPORT_SYMBOL(vunmap);
++
++void *vm_map_ram(struct page **pages, unsigned int count, int node,
++		 pgprot_t prot)
++{
++	return vmap(pages, count, 0, prot);
++}
++EXPORT_SYMBOL(vm_map_ram);
++
++void vm_unmap_ram(const void *mem, unsigned int count)
++{
++}
++EXPORT_SYMBOL(vm_unmap_ram);
++
++void vm_unmap_aliases(void)
++{
++}
++EXPORT_SYMBOL_GPL(vm_unmap_aliases);
++
++void set_iounmap_nonlazy(void)
++{
++}
++
++struct vm_struct *get_vm_area(unsigned long size, unsigned long flags)
++{
++	return NULL;
++}
++
++struct vm_struct *get_vm_area_caller(unsigned long size, unsigned long flags,
++				     const void *caller)
++{
++	return NULL;
++}
++
++struct vm_struct *__get_vm_area(unsigned long size, unsigned long flags,
++				unsigned long start, unsigned long end)
++{
++	return NULL;
++}
++EXPORT_SYMBOL_GPL(__get_vm_area);
++
++struct vm_struct *__get_vm_area_caller(unsigned long size, unsigned long flags,
++				       unsigned long start, unsigned long end,
++				       const void *caller)
++{
++	return NULL;
++}
++
++struct vm_struct *remove_vm_area(const void *addr)
++{
++	return NULL;
++}
++
++struct vm_struct *find_vm_area(const void *addr)
++{
++	return NULL;
++}
++
++int map_vm_area(struct vm_struct *area, pgprot_t prot, struct page **pages)
++{
++	return -ENOMEM;
++}
++EXPORT_SYMBOL_GPL(map_vm_area);
++
++int map_kernel_range_noflush(unsigned long addr, unsigned long size,
++			     pgprot_t prot, struct page **pages)
++{
++	return size >> PAGE_SHIFT;
++}
++
++void unmap_kernel_range_noflush(unsigned long addr, unsigned long size)
++{
++}
++EXPORT_SYMBOL_GPL(unmap_kernel_range_noflush);
++
++void unmap_kernel_range(unsigned long addr, unsigned long size)
++{
++}
++EXPORT_SYMBOL_GPL(unmap_kernel_range);
++
++void free_vm_area(struct vm_struct *area)
++{
++	kfree(area);
++}
++EXPORT_SYMBOL_GPL(free_vm_area);
++
++struct vm_struct *alloc_vm_area(size_t size, pte_t **ptes)
++{
++	return NULL;
++}
++EXPORT_SYMBOL_GPL(alloc_vm_area);
++
++int remap_vmalloc_range_partial(struct vm_area_struct *vma, unsigned long uaddr,
++				void *kaddr, unsigned long pgoff,
++				unsigned long size)
++{
++	int ret;
++
++	kaddr += pgoff << PAGE_SHIFT;
++	size = PAGE_ALIGN(size);
++	while (size) {
++		ret = vm_insert_page(vma, uaddr, virt_to_page(kaddr));
++		if (ret)
++			return ret;
++		uaddr += PAGE_SIZE;
++		kaddr += PAGE_SIZE;
++		size -= PAGE_SIZE;
++	}
++	vma->vm_flags |= VM_DONTEXPAND | VM_DONTDUMP;
++	return 0;
++}
++EXPORT_SYMBOL(remap_vmalloc_range_partial);
++
++int remap_vmalloc_range(struct vm_area_struct *vma, void *addr,
++			unsigned long pgoff)
++{
++	return remap_vmalloc_range_partial(vma, vma->vm_start, addr, pgoff,
++					   vma->vm_end - vma->vm_start);
++}
++EXPORT_SYMBOL(remap_vmalloc_range);
++
++void __init vmalloc_init(void)
++{
++}
++
++void __init vm_area_add_early(struct vm_struct *vm)
++{
++}
++
++void __init vm_area_register_early(struct vm_struct *vm, size_t align)
++{
++}
++
++int is_vmalloc_or_module_addr(const void *x)
++{
++	return 0;
++}
++
++void __weak vmalloc_sync_all(void)
++{
++}
++
++void __weak vmalloc_sync_mappings(void)
++{
++}
++
++void __weak vmalloc_sync_unmappings(void)
++{
++}
++
++LIST_HEAD(vmap_area_list);
++
++#ifdef CONFIG_SMP
++struct vm_struct **pcpu_get_vm_areas(const unsigned long *offsets,
++				     const size_t *sizes, int nr_vms,
++				     size_t align)
++{
++	return NULL;
++}
++
++void pcpu_free_vm_areas(struct vm_struct **vms, int nr_vms)
++{
++}
++#endif

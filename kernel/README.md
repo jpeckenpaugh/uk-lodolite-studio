@@ -9,19 +9,22 @@ in the top-level `guest/`, its README.md).
 Main's `kernel/build.sh` is multi-series: it defaults to **Linux 5.15.227**
 (`kernel/patches/linux/`, 75 patches; [LINUX5.15.md](LINUX5.15.md)), and
 `KERNEL_SERIES=3.18` selects **Linux 3.18.140**
-(`kernel/patches/linux-3.18/`; [LINUX3.18.md](LINUX3.18.md)). **Linux
+(`kernel/patches/linux-3.18/`; [LINUX3.18.md](LINUX3.18.md)) and
+`KERNEL_SERIES=4.19` selects **Linux 4.19.325**
+(`kernel/patches/linux-4.19/`; [LINUX4.19.md](LINUX4.19.md)). **Linux
 7.3.8** (stable) and **Linux 6.18.70** (experimental backport;
 [LINUX6.md](LINUX6.md)) are other release-catalog/branch kernel lines,
 not offered by main's `KERNEL_SERIES` selector. The deployed "Choose a
 machine" catalog (staged by `.github/workflows/pages.yml` from the upstream
-release and the fork releases `linux6-v0.1`, `linux5-v0.1`, `linux3-v0.1`,
-`tinycore-v0.1` and `libreelec-v0.1`) offers:
+release and the fork releases `linux6-v0.1`, `linux5-v0.1`, `linux4-v0.1`,
+`linux3-v0.1`, `tinycore-v0.1` and `libreelec-v0.1`) offers:
 
 | Kernel | Status | Distros | Default |
 | --- | --- | --- | --- |
 | Linux 7.3.8 | stable | Alpine 3.24, Debian 13, LibreELEC 12 (Kodi) | debian |
 | Linux 6.18.70 | experimental | Alpine 3.24, Debian 13, LibreELEC 12 (Kodi), Tiny Core 17.0 | alpine |
 | Linux 5.15.227 | experimental | Alpine 3.24 | alpine |
+| Linux 4.19.325 | experimental | Alpine 3.24 (ext4) | alpine |
 | Linux 3.18.140 | experimental | Alpine 3.24 (ext4) | alpine |
 
 The overview is the top-level README.md; the reference for changing
@@ -29,13 +32,15 @@ anything here is in `.agents/` (start at [.agents/kernel.md](../.agents/kernel.m
 
 | Path | What |
 | --- | --- |
-| `build.sh` | every kernel-side build step (below); `KERNEL_SERIES=5.15` (default) or `3.18` |
+| `build.sh` | every kernel-side build step (below); `KERNEL_SERIES=5.15` (default), `4.19` or `3.18` |
 | `patches/linux/` | the Linux 5.15.227 series (base `9bdc23a21e3`), 75 patches, applied as branch `kw-arm64-user` in `vendor/src/linux-wasm-kernel` (.agents/kernel.md, Tree and patch workflow) |
 | `patches/linux-3.18/` | the Linux 3.18.140 series (base `d212db1ffd40`); `series` applies three aggregate patches (wasm arch port, kwemu drivers, core kernel/mm/fs/build fixes); the adapted component patches and `series-core`/`series.mmfs` sit alongside |
+| `patches/linux-4.19/` | the Linux 4.19.325 series (base `a67e7cdde7cc`), one patch per porting step in `series` |
 | `patches/llvm/` | the wasm-ld patches (.agents/toolchain.md) |
-| `tools/` | `bundle.mjs` (the bundle), `kwdiff.mjs` (the UP-to-SMP patch), `kwsparse.mjs`, `fix-wasm-name-count.py` (3.18 name-section repair before lowering), `fake-llvm/` (Kbuild's toolchain wrapper), `env.sh` (host tools and the build helpers) |
+| `tools/` | `bundle.mjs` (the bundle), `kwdiff.mjs` (the UP-to-SMP patch), `kwsparse.mjs`, `fix-wasm-name-count.py` (3.18/4.19 name-section repair before lowering), `fake-llvm/` (Kbuild's toolchain wrapper), `env.sh` (host tools and the build helpers) |
 | `LINUX5.15.md` | Linux 5.15.227 notes: changes, build/run, tests, gaps |
 | `LINUX3.18.md` | Linux 3.18.140 notes: port, build/run, status, gaps |
+| `LINUX4.19.md` | Linux 4.19.325 notes: port, build/run, status, gaps |
 | `LINUX6.md` | Linux 6.18.70 backport notes: changes, build/run, tests, gaps |
 
 ## Build
@@ -56,13 +61,13 @@ build` and `kernel/build.sh all`. Steps, each on its own:
 | `all` | all of the above |
 | `stats` | `vendor/build/bundle/unkernel-stats.wasm`, kwemu with exit counters (`--stats`; not in `all`) |
 
-`KERNEL_SERIES=3.18` builds Linux 3.18.140 instead of 5.15.227: 3.18
-kbuild has no `LLVM=1`, so `build.sh` passes the `fake-llvm` toolchain
-wrappers and host compiler explicitly, merges `kw_smp.config` with
-`scripts/kconfig/merge_config.sh`, and runs
-`kernel/tools/fix-wasm-name-count.py` before lowering. Build its Alpine
-image with `KW_DISTRO_FORMATS=ext4` (3.18 has no erofs; see
-[LINUX3.18.md](LINUX3.18.md)).
+`KERNEL_SERIES=3.18` and `KERNEL_SERIES=4.19` build Linux 3.18.140 and
+4.19.325 instead of 5.15.227: their kbuild has no usable `LLVM=1`, so
+`build.sh` passes the `fake-llvm` toolchain wrappers and host compiler
+explicitly, merges `kw_smp.config` with `scripts/kconfig/merge_config.sh`,
+and runs `kernel/tools/fix-wasm-name-count.py` before lowering. Build
+their Alpine images with `KW_DISTRO_FORMATS=ext4` (neither has a usable
+erofs; see [LINUX3.18.md](LINUX3.18.md) and [LINUX4.19.md](LINUX4.19.md)).
 
 `kernel`, `smp`, `lower` and `datadisk` refresh the bundle when
 `base.cpio` exists, and `distros.json` (its ABI and base id) when there are
@@ -81,9 +86,10 @@ node js/cli.ts --kernel vendor/build/kernel/vmlinux --append "console=hvc0 rdini
 node js/cli.ts --data /tmp/kwdata.img                             # with the data disk at /data (changes persist)
 ```
 
-For 3.18, build with `KERNEL_SERIES=3.18` and boot its Alpine ext4 image
-with `node js/cli.ts --distro alpine` (or the catalog's `linux-3.18`
-entry on the page). The deployed page's first-load chooser uses
+For 3.18 or 4.19, build with `KERNEL_SERIES=3.18` or
+`KERNEL_SERIES=4.19` and boot its Alpine ext4 image with
+`node js/cli.ts --distro alpine` (or the catalog's `linux-3.18` or
+`linux-4.19` entry on the page when staged). The deployed page's first-load chooser uses
 `?choose=1`, `?kernel=<id>` and `?boot=1`; `.agents/web.md` describes the
 catalog.
 

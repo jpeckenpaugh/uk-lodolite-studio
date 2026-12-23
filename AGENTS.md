@@ -2,7 +2,8 @@
 
 unkernel runs Linux, compiled to a single wasm module (`arch/wasm` with an
 MMU), in Node 24 or a browser with JSPI. Main's `kernel/build.sh` defaults
-to Linux 5.15.227 and `KERNEL_SERIES=3.18` selects 3.18.140; Linux 7.3.8
+to Linux 5.15.227, `KERNEL_SERIES=3.18` selects 3.18.140 and
+`KERNEL_SERIES=4.19` selects 4.19.325; Linux 7.3.8
 (stable) and 6.18.70 (experimental) are release-catalog/branch lines
 (kernel/README.md). User space is unmodified aarch64
 Linux ELF (ARMv8.0-A with FP, AdvSIMD and the crypto, CRC32, LSE, JSCVT

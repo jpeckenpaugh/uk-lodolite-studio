@@ -13,13 +13,16 @@ built, is at <https://github.com/pithings/unkernel>.
 
 ## The kernel bundle (`unkernel.wasm`)
 
-- **Linux** 5.15.227 by default, and 3.18.140 with `KERNEL_SERIES=3.18`,
-  GPL-2.0 ([LICENSE](LICENSE) has the text). The source is the matching
-  stable tag from kernel.org plus [kernel/patches/linux](kernel/patches/linux)
-  (5.15) or [kernel/patches/linux-3.18](kernel/patches/linux-3.18) (3.18),
+- **Linux** 5.15.227 by default, 3.18.140 with `KERNEL_SERIES=3.18` and
+  4.19.325 with `KERNEL_SERIES=4.19`, GPL-2.0 ([LICENSE](LICENSE) has the
+  text). The source is the matching stable tag from kernel.org plus
+  [kernel/patches/linux](kernel/patches/linux) (5.15),
+  [kernel/patches/linux-3.18](kernel/patches/linux-3.18) (3.18) or
+  [kernel/patches/linux-4.19](kernel/patches/linux-4.19) (4.19),
   whose `arch/wasm` grew from [linux-wasm](https://github.com/joelseverin/linux-wasm)
   by Joel Severin. The page's kernel catalog also serves Linux 7.3.8
-  (stable), 6.18.70, 5.15.227 and 3.18.140 (experimental) bundles, all
+  (stable), 6.18.70, 5.15.227, 4.19.325 and 3.18.140 (experimental)
+  bundles, all
   Linux, GPL-2.0.
 - **BusyBox** 1.37.0, GPL-2.0: Alpine Linux's `busybox-static` package
   (pinned in [guest/base/pins.sh](guest/base/pins.sh)), in the base

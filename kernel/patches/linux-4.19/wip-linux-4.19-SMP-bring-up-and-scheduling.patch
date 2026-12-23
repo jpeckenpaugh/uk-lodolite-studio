@@ -1,0 +1,821 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: unkernel <unkernel@localhost>
+Date: Wed, 23 Dec 2026 03:03:31 +0000
+Subject: [PATCH] wip: linux 4.19 SMP bring-up and scheduling
+
+---
+ arch/wasm/include/asm/barrier.h  |   7 ++
+ arch/wasm/include/asm/cmpxchg.h  |  11 ++
+ arch/wasm/include/asm/irqflags.h |   2 +-
+ arch/wasm/include/asm/pgtable.h  |   2 +-
+ arch/wasm/include/asm/smp.h      |   7 +-
+ arch/wasm/kernel/process.c       |   7 +-
+ arch/wasm/kernel/smp.c           |  23 +++-
+ arch/wasm/kernel/wait.c          |   4 +
+ fs/proc/array.c                  |   8 +-
+ include/linux/kthread.h          |  12 ++
+ include/linux/preempt.h          |   8 ++
+ include/linux/sched.h            |  18 +++
+ init/Kconfig                     |   3 +
+ init/init_task.c                 |   1 +
+ kernel/cgroup/cpuset.c           |   7 +-
+ kernel/kthread.c                 |  58 +++++++--
+ kernel/sched/core.c              | 196 ++++++++++++++++++++++++++++++-
+ kernel/smp.c                     |   7 ++
+ kernel/workqueue.c               |  24 ++++
+ 19 files changed, 380 insertions(+), 25 deletions(-)
+
+diff --git a/arch/wasm/include/asm/barrier.h b/arch/wasm/include/asm/barrier.h
+--- a/arch/wasm/include/asm/barrier.h
++++ b/arch/wasm/include/asm/barrier.h
+@@ -12,6 +12,13 @@
+ #define __wmb()	__atomic_thread_fence(__ATOMIC_ACQ_REL)
+ 
+ #if defined(CONFIG_SMP) && !defined(__ASSEMBLER__)
++#ifndef __unqual_scalar_typeof
++#ifdef __clang__
++#define __unqual_scalar_typeof(x) __typeof_unqual__(x)
++#else
++#define __unqual_scalar_typeof(x) typeof(x)
++#endif
++#endif
+ /*
+  * Wasm atomic loads and stores are seq_cst, so they are acquire and release
+  * by themselves (on x86-64 a plain mov and an xchg, on arm64 ldar and stlr),
+diff --git a/arch/wasm/include/asm/cmpxchg.h b/arch/wasm/include/asm/cmpxchg.h
+--- a/arch/wasm/include/asm/cmpxchg.h
++++ b/arch/wasm/include/asm/cmpxchg.h
+@@ -124,4 +124,15 @@ static __always_inline unsigned long long __generic_cmpxchg(volatile void *ptr,
+ #define cmpxchg64_acquire(ptr, o, n) arch_cmpxchg((ptr), (o), (n))
+ #define cmpxchg64_release(ptr, o, n) arch_cmpxchg((ptr), (o), (n))
+ 
++#ifndef try_cmpxchg
++#define try_cmpxchg(ptr, pold, new) ({					\
++	typeof(*(ptr)) __old = *(pold);					\
++	typeof(*(ptr)) __ret = cmpxchg((ptr), __old, (new));		\
++	bool __ok = (__ret == __old);					\
++	if (!__ok)							\
++		*(pold) = __ret;					\
++	__ok;								\
++})
++#endif
++
+ #endif /* _ASM_WASM_CMPXCHG_H */
+diff --git a/arch/wasm/include/asm/irqflags.h b/arch/wasm/include/asm/irqflags.h
+--- a/arch/wasm/include/asm/irqflags.h
++++ b/arch/wasm/include/asm/irqflags.h
+@@ -70,7 +70,7 @@ void kw_irq_enable_pending(void);
+ #define arch_local_irq_restore arch_local_irq_restore
+ static __always_inline void arch_local_irq_restore(unsigned long flags)
+ {
+-	if (flags == ARCH_IRQ_ENABLED && unlikely(kw_irq_pending()))
++	if (flags == ARCH_IRQ_ENABLED && __builtin_expect(!!(kw_irq_pending()), 0))
+ 		kw_irq_enable_pending();
+ 	else
+ 		kw_irq_flags_set(flags);
+diff --git a/arch/wasm/include/asm/pgtable.h b/arch/wasm/include/asm/pgtable.h
+--- a/arch/wasm/include/asm/pgtable.h
++++ b/arch/wasm/include/asm/pgtable.h
+@@ -520,7 +520,7 @@ int ptep_set_access_flags(struct vm_area_struct *vma, unsigned long address,
+ /* This CPU only: a wider PTE needs no other CPU's flush (mm/tlb.c). */
+ void kw_flush_tlb_fix_spurious_fault(struct vm_area_struct *vma,
+ 				     unsigned long addr);
+-#define flush_tlb_fix_spurious_fault(vma, address, ptep) \
++#define flush_tlb_fix_spurious_fault(vma, address) \
+ 	kw_flush_tlb_fix_spurious_fault(vma, address)
+ #else
+ #define __HAVE_ARCH_PTEP_GET_AND_CLEAR
+diff --git a/arch/wasm/include/asm/smp.h b/arch/wasm/include/asm/smp.h
+--- a/arch/wasm/include/asm/smp.h
++++ b/arch/wasm/include/asm/smp.h
+@@ -13,7 +13,12 @@
+  * moves to another CPU only while it is switched out where its stack can
+  * be dropped (ARCH_TASKS_STAY_ON_CPU, process.c).
+  */
+-#define raw_smp_processor_id() (current_thread_info()->cpu)
++/*
++ * 4.19 keeps a task's current CPU in task_struct::cpu (THREAD_INFO_IN_TASK;
++ * thread_info.cpu is not updated by __set_task_cpu there), see smp.c.
++ */
++unsigned int wasm_smp_processor_id(void);
++#define raw_smp_processor_id() (wasm_smp_processor_id())
+ 
+ void arch_send_call_function_ipi_mask(const struct cpumask *mask);
+ void arch_send_call_function_single_ipi(int cpu);
+diff --git a/arch/wasm/kernel/process.c b/arch/wasm/kernel/process.c
+--- a/arch/wasm/kernel/process.c
++++ b/arch/wasm/kernel/process.c
+@@ -295,7 +295,7 @@ void kw_exit_to_user_move(void)
+  */
+ void arch_stay_move_to(struct task_struct *p, int cpu)
+ {
+-	if (p->flags & (PF_KTHREAD | PF_USER_WORKER))
++	if (p->flags & PF_KTHREAD)
+ 		return;
+ 	p->thread.move_to = cpu + 1;
+ 	set_tsk_thread_flag(p, TIF_KW_MOVE);
+@@ -329,7 +329,7 @@ bool arch_stay_may_move(struct task_struct *p)
+ {
+ 	if (p->flags & PF_KTHREAD)
+ 		return p == current && p->thread.restart_fn;
+-	return !(p->flags & PF_USER_WORKER);
++	return true;
+ }
+ 
+ void arch_stay_move(struct task_struct *p)
+@@ -387,7 +387,8 @@ asmlinkage void __ret_from_fork(struct task_struct *prev)
+ 
+ 		/* A kthread woken here from arch_kthread_restart_point(). */
+ 		current->thread.restart_fn = NULL;
+-		schedule_tail(prev);
++		/* No child-TID store: a kthread's set_child_tid is struct kthread. */
++		sched_stay_switch_tail(prev);
+ 		kthread_exit(fn(current->thread.restart_arg));
+ 	}
+ 	if (current->thread.movable) {
+diff --git a/arch/wasm/kernel/smp.c b/arch/wasm/kernel/smp.c
+--- a/arch/wasm/kernel/smp.c
++++ b/arch/wasm/kernel/smp.c
+@@ -34,6 +34,12 @@
+ 
+ static DECLARE_COMPLETION(cpu_running);
+ 
++/* 4.19 THREAD_INFO_IN_TASK: task_cpu(current) is current->cpu. */
++unsigned int wasm_smp_processor_id(void)
++{
++	return READ_ONCE(current->cpu);
++}
++
+ /*
+  * The other CPUs come up after boot, by default: a CPU's host thread takes
+  * a while to start, and smp_init() brings the CPUs up one after another,
+@@ -77,7 +83,7 @@ static void kw_smp_bringup_fn(struct work_struct *work)
+ 	for_each_present_cpu(cpu) {
+ 		if (cpu_online(cpu))
+ 			continue;
+-		ret = cpu_device_up(get_cpu_device(cpu));
++		ret = cpu_up(cpu);
+ 		if (ret)
+ 			pr_warn("smp: CPU%u did not come up (%d)\n", cpu, ret);
+ 	}
+@@ -144,7 +150,7 @@ void __init kw_smp_init_cpus(void)
+ 
+ 	for (cpu = 1; cpu < n; cpu++) {
+ 		/* kwemu's state (KW_CPU_SIZE, 9 MiB) for each further CPU. */
+-		kw_cpus[cpu] = memblock_alloc_raw(KW_CPU_SIZE, SMP_CACHE_BYTES);
++		kw_cpus[cpu] = (void *)memblock_alloc(KW_CPU_SIZE, SMP_CACHE_BYTES);
+ 		if (!kw_cpus[cpu]) {
+ 			pr_warn("smp: no memory for CPU%d's kwemu state\n", cpu);
+ 			break;
+@@ -171,14 +177,14 @@ int __cpu_up(unsigned int cpu, struct task_struct *tidle)
+ {
+ 	int ret;
+ 
+-	tidle->thread_info.cpu = cpu;
++	tidle->cpu = cpu;
+ 	ret = wasm_cpu_start(cpu, tidle);
+ 	if (ret) {
+ 		pr_crit("CPU%u: the host cannot start it (%d)\n", cpu, ret);
+ 		return ret;
+ 	}
+ 	/* The host starts a thread and instantiates the module: give it time. */
+-	wait_for_completion_timeout(&cpu_running, secs_to_jiffies(30));
++	wait_for_completion_timeout(&cpu_running, msecs_to_jiffies(30000));
+ 	if (!cpu_online(cpu)) {
+ 		pr_crit("CPU%u: failed to come online\n", cpu);
+ 		return -EIO;
+@@ -239,6 +245,15 @@ void arch_smp_send_reschedule(int cpu)
+ 	kw_irq_raise(cpu, BIT(KW_IPI_RESCHEDULE));
+ }
+ 
++void smp_send_reschedule(int cpu)
++{
++	arch_smp_send_reschedule(cpu);
++}
++
++void __init smp_prepare_boot_cpu(void)
++{
++}
++
+ void arch_send_call_function_single_ipi(int cpu)
+ {
+ 	kw_irq_raise(cpu, BIT(KW_IPI_CALL_FUNC));
+diff --git a/arch/wasm/kernel/wait.c b/arch/wasm/kernel/wait.c
+--- a/arch/wasm/kernel/wait.c
++++ b/arch/wasm/kernel/wait.c
+@@ -33,6 +33,10 @@
+  * clock is a plain import.
+  */
+ 
++#ifndef CSD_FLAG_LOCK
++#define CSD_FLAG_LOCK 0x01
++#endif
++
+ #include <linux/init.h>
+ #include <linux/moduleparam.h>
+ #include <linux/percpu.h>
+diff --git a/fs/proc/array.c b/fs/proc/array.c
+--- a/fs/proc/array.c
++++ b/fs/proc/array.c
+@@ -380,10 +380,14 @@ static inline void task_context_switch_counts(struct seq_file *m,
+ 
+ static void task_cpus_allowed(struct seq_file *m, struct task_struct *task)
+ {
++	/*
++	 * cpus_mask is the real affinity; cpus_allowed may be pinned to a
++	 * held task's CPU (ARCH_TASKS_STAY_ON_CPU).
++	 */
+ 	seq_printf(m, "Cpus_allowed:\t%*pb\n",
+-		   cpumask_pr_args(&task->cpus_allowed));
++		   cpumask_pr_args(&task->cpus_mask));
+ 	seq_printf(m, "Cpus_allowed_list:\t%*pbl\n",
+-		   cpumask_pr_args(&task->cpus_allowed));
++		   cpumask_pr_args(&task->cpus_mask));
+ }
+ 
+ static inline void task_core_dumping(struct seq_file *m, struct mm_struct *mm)
+diff --git a/include/linux/kthread.h b/include/linux/kthread.h
+--- a/include/linux/kthread.h
++++ b/include/linux/kthread.h
+@@ -6,6 +6,18 @@
+ #include <linux/sched.h>
+ #include <linux/cgroup.h>
+ 
++#ifdef CONFIG_ARCH_TASKS_STAY_ON_CPU
++void arch_kthread_restart_point(int (*fn)(void *), void *arg);
++void arch_kthread_restart_cancel(void);
++void arch_kthread_move(int cpu, int (*fn)(void *), void *arg);
++#else
++static inline void arch_kthread_restart_point(int (*fn)(void *), void *arg) { }
++static inline void arch_kthread_restart_cancel(void) { }
++static inline void arch_kthread_move(int cpu, int (*fn)(void *), void *arg) { }
++#endif
++
++void kthread_exit(long code);
++
+ __printf(4, 5)
+ struct task_struct *kthread_create_on_node(int (*threadfn)(void *data),
+ 					   void *data,
+diff --git a/include/linux/preempt.h b/include/linux/preempt.h
+--- a/include/linux/preempt.h
++++ b/include/linux/preempt.h
+@@ -335,10 +335,14 @@ static inline void preempt_notifier_init(struct preempt_notifier *notifier,
+  * Can be invoked nested like preempt_disable() and needs the corresponding
+  * number of migrate_enable() invocations.
+  */
++#ifdef CONFIG_ARCH_TASKS_STAY_ON_CPU
++extern void migrate_disable(void);
++#else
+ static __always_inline void migrate_disable(void)
+ {
+ 	preempt_disable();
+ }
++#endif
+ 
+ /**
+  * migrate_enable - Allow migration of the current task
+@@ -350,9 +354,13 @@ static __always_inline void migrate_disable(void)
+  *
+  * Currently mapped to preempt_enable().
+  */
++#ifdef CONFIG_ARCH_TASKS_STAY_ON_CPU
++extern void migrate_enable(void);
++#else
+ static __always_inline void migrate_enable(void)
+ {
+ 	preempt_enable();
+ }
++#endif
+ 
+ #endif /* __LINUX_PREEMPT_H */
+diff --git a/include/linux/sched.h b/include/linux/sched.h
+--- a/include/linux/sched.h
++++ b/include/linux/sched.h
+@@ -665,6 +665,9 @@ struct task_struct {
+ 	unsigned int			policy;
+ 	int				nr_cpus_allowed;
+ 	cpumask_t			cpus_allowed;
++	/* Real affinity; cpus_allowed may be pinned to the current CPU. */
++	cpumask_t			cpus_mask;
++	unsigned int			migration_disabled;
+ 
+ #ifdef CONFIG_PREEMPT_RCU
+ 	int				rcu_read_lock_nesting;
+@@ -1516,6 +1519,21 @@ static inline int set_cpus_allowed_ptr(struct task_struct *p, const struct cpuma
+ }
+ #endif
+ 
++extern void migrate_disable(void);
++extern void migrate_enable(void);
++
++#ifdef CONFIG_ARCH_TASKS_STAY_ON_CPU
++extern bool sched_stay_release(int dest);
++extern void sched_stay_switch_tail(struct task_struct *prev);
++extern bool arch_stay_may_move(struct task_struct *p);
++extern void arch_stay_move(struct task_struct *p);
++extern void arch_stay_move_to(struct task_struct *p, int cpu);
++#else
++static inline bool arch_stay_may_move(struct task_struct *p) { return false; }
++static inline void arch_stay_move(struct task_struct *p) { }
++static inline void arch_stay_move_to(struct task_struct *p, int cpu) { }
++#endif
++
+ #ifndef cpu_relax_yield
+ #define cpu_relax_yield() cpu_relax()
+ #endif
+diff --git a/init/Kconfig b/init/Kconfig
+--- a/init/Kconfig
++++ b/init/Kconfig
+@@ -631,6 +631,9 @@ config GENERIC_SCHED_CLOCK
+ config ARCH_SUPPORTS_NUMA_BALANCING
+ 	bool
+ 
++config ARCH_TASKS_STAY_ON_CPU
++	bool
++
+ #
+ # For architectures that prefer to flush all TLBs after a number of pages
+ # are unmapped instead of sending one IPI per page to flush. The architecture
+diff --git a/init/init_task.c b/init/init_task.c
+--- a/init/init_task.c
++++ b/init/init_task.c
+@@ -72,6 +72,7 @@ struct task_struct init_task
+ 	.normal_prio	= MAX_PRIO - 20,
+ 	.policy		= SCHED_NORMAL,
+ 	.cpus_allowed	= CPU_MASK_ALL,
++	.cpus_mask	= CPU_MASK_ALL,
+ 	.nr_cpus_allowed= NR_CPUS,
+ 	.mm		= NULL,
+ 	.active_mm	= &init_mm,
+diff --git a/kernel/cgroup/cpuset.c b/kernel/cgroup/cpuset.c
+--- a/kernel/cgroup/cpuset.c
++++ b/kernel/cgroup/cpuset.c
+@@ -2104,7 +2104,12 @@ static void cpuset_fork(struct task_struct *task)
+ 	if (task_css_is_root(task, cpuset_cgrp_id))
+ 		return;
+ 
+-	set_cpus_allowed_ptr(task, &current->cpus_allowed);
++	/*
++	 * The parent's affinity, not cpus_allowed: a task held on its CPU
++	 * (ARCH_TASKS_STAY_ON_CPU) has cpus_allowed pinned to that CPU, and
++	 * the child would keep it as its affinity.
++	 */
++	set_cpus_allowed_ptr(task, &current->cpus_mask);
+ 	task->mems_allowed = current->mems_allowed;
+ }
+ 
+diff --git a/kernel/kthread.c b/kernel/kthread.c
+--- a/kernel/kthread.c
++++ b/kernel/kthread.c
+@@ -43,6 +43,7 @@ struct kthread_create_info
+ struct kthread {
+ 	unsigned long flags;
+ 	unsigned int cpu;
++	int (*threadfn)(void *);
+ 	void *data;
+ 	struct completion parked;
+ 	struct completion exited;
+@@ -174,7 +175,9 @@ void *kthread_probe_data(struct task_struct *task)
+ 	return data;
+ }
+ 
+-static void __kthread_parkme(struct kthread *self)
++static int kthread_start(void *unused);
++
++static void ___kthread_parkme(struct kthread *self, bool restartable)
+ {
+ 	for (;;) {
+ 		/*
+@@ -197,18 +200,58 @@ static void __kthread_parkme(struct kthread *self)
+ 		 */
+ 		preempt_disable();
+ 		complete(&self->parked);
++		if (restartable)
++			arch_kthread_restart_point(kthread_start, NULL);
+ 		schedule_preempt_disabled();
++		if (restartable)
++			arch_kthread_restart_cancel();
+ 		preempt_enable();
+ 	}
+ 	__set_current_state(TASK_RUNNING);
+ }
+ 
++static void __kthread_parkme(struct kthread *self)
++{
++	___kthread_parkme(self, false);
++}
++
++static void __kthread_parkme_restartable(struct kthread *self)
++{
++	___kthread_parkme(self, true);
++}
++
+ void kthread_parkme(void)
+ {
+ 	__kthread_parkme(to_kthread(current));
+ }
+ EXPORT_SYMBOL_GPL(kthread_parkme);
+ 
++void kthread_exit(long code)
++{
++	do_exit(code);
++}
++EXPORT_SYMBOL_GPL(kthread_exit);
++
++/*
++ * The rest of kthread() after its first wakeup; it needs only current. An
++ * arch whose tasks stay on their CPU (ARCH_TASKS_STAY_ON_CPU) may enter it
++ * on a fresh stack instead, after kthread_bind() moved the new thread, and
++ * again after the park before threadfn.
++ */
++static int kthread_start(void *unused)
++{
++	struct kthread *self = to_kthread(current);
++	int ret = -EINTR;
++
++	if (!test_bit(KTHREAD_SHOULD_STOP, &self->flags)) {
++		cgroup_kthread_ready();
++		__kthread_parkme_restartable(self);
++		ret = self->threadfn(self->data);
++	}
++	kthread_exit(ret);
++	return ret;
++}
++
+ static int kthread(void *_create)
+ {
+ 	/* Copy data: it's on kthread's stack */
+@@ -217,7 +260,6 @@ static int kthread(void *_create)
+ 	void *data = create->data;
+ 	struct completion *done;
+ 	struct kthread *self;
+-	int ret;
+ 
+ 	self = kzalloc(sizeof(*self), GFP_KERNEL);
+ 	set_kthread_struct(self);
+@@ -236,6 +278,7 @@ static int kthread(void *_create)
+ 	}
+ 
+ 	self->data = data;
++	self->threadfn = threadfn;
+ 	init_completion(&self->exited);
+ 	init_completion(&self->parked);
+ 	current->vfork_done = &self->exited;
+@@ -249,16 +292,13 @@ static int kthread(void *_create)
+ 	 */
+ 	preempt_disable();
+ 	complete(done);
++	/* Nothing on this stack is needed after the wakeup (kthread_start()). */
++	arch_kthread_restart_point(kthread_start, NULL);
+ 	schedule_preempt_disabled();
++	arch_kthread_restart_cancel();
+ 	preempt_enable();
+ 
+-	ret = -EINTR;
+-	if (!test_bit(KTHREAD_SHOULD_STOP, &self->flags)) {
+-		cgroup_kthread_ready();
+-		__kthread_parkme(self);
+-		ret = threadfn(data);
+-	}
+-	do_exit(ret);
++	return kthread_start(NULL);
+ }
+ 
+ /* called from do_fork() to get node information for about to be created task */
+diff --git a/kernel/sched/core.c b/kernel/sched/core.c
+--- a/kernel/sched/core.c
++++ b/kernel/sched/core.c
+@@ -1007,8 +1007,14 @@ static int migration_cpu_stop(void *data)
+  */
+ void set_cpus_allowed_common(struct task_struct *p, const struct cpumask *new_mask)
+ {
+-	cpumask_copy(&p->cpus_allowed, new_mask);
+-	p->nr_cpus_allowed = cpumask_weight(new_mask);
++	cpumask_copy(&p->cpus_mask, new_mask);
++	if (p->migration_disabled) {
++		cpumask_copy(&p->cpus_allowed, cpumask_of(task_cpu(p)));
++		p->nr_cpus_allowed = 1;
++	} else {
++		cpumask_copy(&p->cpus_allowed, new_mask);
++		p->nr_cpus_allowed = cpumask_weight(new_mask);
++	}
+ }
+ 
+ void do_set_cpus_allowed(struct task_struct *p, const struct cpumask *new_mask)
+@@ -1033,6 +1039,14 @@ void do_set_cpus_allowed(struct task_struct *p, const struct cpumask *new_mask)
+ 		put_prev_task(rq, p);
+ 
+ 	p->sched_class->set_cpus_allowed(p, new_mask);
++	cpumask_copy(&p->cpus_mask, new_mask);
++	if (p->migration_disabled) {
++		cpumask_copy(&p->cpus_allowed, cpumask_of(task_cpu(p)));
++		p->nr_cpus_allowed = 1;
++	} else {
++		cpumask_copy(&p->cpus_allowed, new_mask);
++		p->nr_cpus_allowed = cpumask_weight(new_mask);
++	}
+ 
+ 	if (queued)
+ 		enqueue_task(rq, p, ENQUEUE_RESTORE | ENQUEUE_NOCLOCK);
+@@ -1077,6 +1091,26 @@ static int __set_cpus_allowed_ptr(struct task_struct *p,
+ 		goto out;
+ 	}
+ 
++#ifdef CONFIG_ARCH_TASKS_STAY_ON_CPU
++	if (p->migration_disabled) {
++		if (cpumask_equal(&p->cpus_mask, new_mask))
++			goto out;
++		if (!cpumask_intersects(new_mask, cpu_valid_mask)) {
++			ret = -EINVAL;
++			goto out;
++		}
++		if (!cpumask_test_cpu(task_cpu(p), new_mask) &&
++		    !arch_stay_may_move(p)) {
++			ret = -EBUSY;
++			goto out;
++		}
++		do_set_cpus_allowed(p, new_mask);
++		if (!cpumask_test_cpu(task_cpu(p), new_mask))
++			arch_stay_move(p);
++		goto out;
++	}
++#endif
++
+ 	if (cpumask_equal(&p->cpus_allowed, new_mask))
+ 		goto out;
+ 
+@@ -1128,6 +1162,93 @@ int set_cpus_allowed_ptr(struct task_struct *p, const struct cpumask *new_mask)
+ }
+ EXPORT_SYMBOL_GPL(set_cpus_allowed_ptr);
+ 
++#ifdef CONFIG_ARCH_TASKS_STAY_ON_CPU
++/*
++ * Hold the current task on this CPU: its wasm stack lives in this CPU's
++ * host thread. The real affinity stays in cpus_mask; cpus_allowed is what
++ * the scheduler uses while it is held.
++ */
++void migrate_disable(void)
++{
++	struct task_struct *p = current;
++
++	if (p->migration_disabled++)
++		return;
++	cpumask_copy(&p->cpus_allowed, cpumask_of(smp_processor_id()));
++	p->nr_cpus_allowed = 1;
++}
++EXPORT_SYMBOL_GPL(migrate_disable);
++
++void migrate_enable(void)
++{
++	struct task_struct *p = current;
++
++	if (WARN_ON_ONCE(!p->migration_disabled))
++		return;
++	if (--p->migration_disabled)
++		return;
++	cpumask_copy(&p->cpus_allowed, &p->cpus_mask);
++	p->nr_cpus_allowed = cpumask_weight(&p->cpus_mask);
++}
++EXPORT_SYMBOL_GPL(migrate_enable);
++
++static DEFINE_PER_CPU(struct migration_arg, stay_move_arg);
++static DEFINE_PER_CPU(struct cpu_stop_work, stay_move_work);
++
++/*
++ * Let current go at a point where the arch can resume it on a fresh stack:
++ * restore its real affinity, and move it off this CPU if needed (or to the
++ * hinted @dest). Called with current->thread.movable already set by the arch.
++ */
++bool sched_stay_release(int dest)
++{
++	struct task_struct *p = current;
++	int cpu = smp_processor_id(), target = dest;
++
++	if (WARN_ON_ONCE(p->migration_disabled != 1))
++		return false;
++
++	p->migration_disabled = 0;
++	cpumask_copy(&p->cpus_allowed, &p->cpus_mask);
++	p->nr_cpus_allowed = cpumask_weight(&p->cpus_mask);
++
++	if (target >= 0 && (target >= nr_cpu_ids ||
++			    !cpumask_test_cpu(target, &p->cpus_mask) ||
++			    !cpu_active(target)))
++		target = -1;
++	if (target == cpu)
++		return true;
++	if (target < 0) {
++		if (cpumask_test_cpu(cpu, &p->cpus_mask)) {
++			if (cpu_rq(cpu)->nr_running > 1) {
++				int c;
++
++				for_each_cpu(c, &p->cpus_mask) {
++					if (c != cpu && cpu_active(c) && idle_cpu(c)) {
++						target = c;
++						break;
++					}
++				}
++			}
++			if (target < 0)
++				return true;
++		} else {
++			target = cpumask_any_and(cpu_active_mask, &p->cpus_mask);
++			if (target >= nr_cpu_ids || target == cpu)
++				return true;
++		}
++	}
++	{
++		struct migration_arg *arg = this_cpu_ptr(&stay_move_arg);
++		struct cpu_stop_work *work = this_cpu_ptr(&stay_move_work);
++
++		*arg = (struct migration_arg){ p, target };
++		stop_one_cpu_nowait(cpu, migration_cpu_stop, arg, work);
++	}
++	return true;
++}
++#endif
++
+ void set_task_cpu(struct task_struct *p, unsigned int new_cpu)
+ {
+ #ifdef CONFIG_SCHED_DEBUG
+@@ -1523,6 +1644,33 @@ static int select_fallback_rq(int cpu, struct task_struct *p)
+ 	return dest_cpu;
+ }
+ 
++#ifdef CONFIG_ARCH_TASKS_STAY_ON_CPU
++static void stay_wake_target(struct task_struct *p, int cpu, int wake_flags)
++{
++	int this_cpu = smp_processor_id(), dest;
++
++	if (p->sched_class != &fair_sched_class ||
++	    cpumask_weight(&p->cpus_mask) <= 1 || available_idle_cpu(cpu) ||
++	    !arch_stay_may_move(p))
++		return;
++	if (wake_flags & WF_SYNC) {
++		if (this_cpu == cpu)
++			return;
++		if (cpu_rq(this_cpu)->nr_running == 1 &&
++		    cpumask_test_cpu(this_cpu, &p->cpus_mask)) {
++			arch_stay_move_to(p, this_cpu);
++			return;
++		}
++	}
++	for_each_cpu_wrap(dest, &p->cpus_mask, cpu) {
++		if (dest != cpu && available_idle_cpu(dest) && cpu_active(dest)) {
++			arch_stay_move_to(p, dest);
++			return;
++		}
++	}
++}
++#endif
++
+ /*
+  * The caller (fork, wakeup) owns p->pi_lock, ->cpus_allowed is stable.
+  */
+@@ -1533,8 +1681,13 @@ int select_task_rq(struct task_struct *p, int cpu, int sd_flags, int wake_flags)
+ 
+ 	if (p->nr_cpus_allowed > 1)
+ 		cpu = p->sched_class->select_task_rq(p, cpu, sd_flags, wake_flags);
+-	else
++	else {
+ 		cpu = cpumask_any(&p->cpus_allowed);
++#ifdef CONFIG_ARCH_TASKS_STAY_ON_CPU
++		if (p->migration_disabled)
++			stay_wake_target(p, cpu, wake_flags);
++#endif
++	}
+ 
+ 	/*
+ 	 * In order not to call set_task_cpu() on a blocking task we need
+@@ -2145,6 +2298,7 @@ int wake_up_state(struct task_struct *p, unsigned int state)
+ static void __sched_fork(unsigned long clone_flags, struct task_struct *p)
+ {
+ 	p->on_rq			= 0;
++	p->migration_disabled		= 0;
+ 
+ 	p->se.on_rq			= 0;
+ 	p->se.exec_start		= 0;
+@@ -2787,6 +2941,22 @@ asmlinkage __visible void schedule_tail(struct task_struct *prev)
+ 	calculate_sigpending();
+ }
+ 
++#ifdef CONFIG_ARCH_TASKS_STAY_ON_CPU
++/*
++ * A task that switched out in schedule() after sched_stay_release() starts
++ * again on a fresh stack (on another CPU): finish the switch as that
++ * schedule() would have. Unlike schedule_tail(), no child TID store and no
++ * recalculation of TIF_SIGPENDING.
++ */
++void sched_stay_switch_tail(struct task_struct *prev)
++{
++	struct rq *rq = finish_task_switch(prev);
++
++	balance_callback(rq);
++	preempt_enable();
++}
++#endif
++
+ /*
+  * context_switch - switch to the new MM and the new thread's register state.
+  */
+@@ -2956,6 +3126,21 @@ void sched_exec(void)
+ 	int dest_cpu;
+ 
+ 	raw_spin_lock_irqsave(&p->pi_lock, flags);
++#ifdef CONFIG_ARCH_TASKS_STAY_ON_CPU
++	if (p->migration_disabled) {
++		int cpu = smp_processor_id(), c, dest = -1;
++
++		for_each_cpu(c, &p->cpus_mask) {
++			if (c != cpu && cpu_active(c) && available_idle_cpu(c)) {
++				dest = c;
++				break;
++			}
++		}
++		if (dest >= 0)
++			arch_stay_move_to(p, dest);
++		goto unlock;
++	}
++#endif
+ 	dest_cpu = p->sched_class->select_task_rq(p, task_cpu(p), SD_BALANCE_EXEC, 0);
+ 	if (dest_cpu == smp_processor_id())
+ 		goto unlock;
+@@ -4924,7 +5109,12 @@ long sched_getaffinity(pid_t pid, struct cpumask *mask)
+ 		goto out_unlock;
+ 
+ 	raw_spin_lock_irqsave(&p->pi_lock, flags);
++#ifdef CONFIG_ARCH_TASKS_STAY_ON_CPU
++	/* A held task's cpus_allowed is pinned to its stack's CPU. */
++	cpumask_and(mask, &p->cpus_mask, cpu_active_mask);
++#else
+ 	cpumask_and(mask, &p->cpus_allowed, cpu_active_mask);
++#endif
+ 	raw_spin_unlock_irqrestore(&p->pi_lock, flags);
+ 
+ out_unlock:
+diff --git a/kernel/smp.c b/kernel/smp.c
+--- a/kernel/smp.c
++++ b/kernel/smp.c
+@@ -105,6 +105,10 @@ void __init call_function_init(void)
+  */
+ static __always_inline void csd_lock_wait(struct __call_single_data *csd)
+ {
++#ifdef arch_csd_lock_wait
++	if (READ_ONCE(csd->flags) & CSD_FLAG_LOCK)
++		arch_csd_lock_wait(&csd->flags);
++#endif
+ 	smp_cond_load_acquire(&csd->flags, !(VAL & CSD_FLAG_LOCK));
+ }
+ 
+@@ -129,6 +133,9 @@ static __always_inline void csd_unlock(struct __call_single_data *csd)
+ 	 * ensure we're all done before releasing data:
+ 	 */
+ 	smp_store_release(&csd->flags, 0);
++#ifdef arch_csd_unlocked
++	arch_csd_unlocked(&csd->flags);
++#endif
+ }
+ 
+ static DEFINE_PER_CPU_SHARED_ALIGNED(call_single_data_t, csd_data);
+diff --git a/kernel/workqueue.c b/kernel/workqueue.c
+--- a/kernel/workqueue.c
++++ b/kernel/workqueue.c
+@@ -2317,7 +2317,14 @@ static int worker_thread(void *__worker)
+ 	worker_enter_idle(worker);
+ 	__set_current_state(TASK_IDLE);
+ 	spin_unlock_irq(&pool->lock);
++	/*
++	 * Idle, no locks: it may start again at woke_up, on a fresh stack
++	 * (a per-CPU pool's first worker runs before its CPU is online, and
++	 * is rebound to it then).
++	 */
++	arch_kthread_restart_point(worker_thread, __worker);
+ 	schedule();
++	arch_kthread_restart_cancel();
+ 	goto woke_up;
+ }
+ 
+@@ -2382,6 +2389,23 @@ static int rescuer_thread(void *__rescuer)
+ 		__set_current_state(TASK_RUNNING);
+ 		list_del_init(&pwq->mayday_node);
+ 
++		/*
++		 * ARCH_TASKS_STAY_ON_CPU: a running rescuer cannot be moved to
++		 * a per-CPU pool's CPU (worker_attach_to_pool() would leave it
++		 * where it is). Leave the request queued and start again
++		 * there.
++		 */
++		if (IS_ENABLED(CONFIG_ARCH_TASKS_STAY_ON_CPU) && pool->cpu >= 0 &&
++		    !(pool->flags & POOL_DISASSOCIATED) &&
++		    pool->cpu != raw_smp_processor_id()) {
++			list_add(&pwq->mayday_node, &wq->maydays);
++			spin_unlock_irq(&wq_mayday_lock);
++			arch_kthread_move(pool->cpu, rescuer_thread, __rescuer);
++			/* It could not move: serve the pool from here. */
++			spin_lock_irq(&wq_mayday_lock);
++			list_del_init(&pwq->mayday_node);
++		}
++
+ 		spin_unlock_irq(&wq_mayday_lock);
+ 
+ 		worker_attach_to_pool(rescuer, pool);

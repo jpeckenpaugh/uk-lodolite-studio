@@ -6,7 +6,7 @@ icon: ph:info-duotone
 
 > A real Linux kernel, compiled to WebAssembly. It boots to a shell in less than a second.
 
-unkernel is a real Linux kernel compiled as a single wasm module with a real MMU. The source builds Linux 5.15.227 by default (3.18.140 with `KERNEL_SERIES=3.18`); the page's catalog offers Linux 7.3.8 (stable), 6.18.70, 5.15.227 and 3.18.140 (experimental). The kernel (syscalls, scheduler, memory management, ext4, TCP/IP) is compiled code, not emulated, so programs get Linux's own behavior down to the edge cases. Only user programs are emulated: unmodified aarch64 (arm64) Linux binaries, so Alpine, Debian and Tiny Core packages and LibreELEC's Kodi run as they are.
+unkernel is a real Linux kernel compiled as a single wasm module with a real MMU. The source builds Linux 5.15.227 by default (3.18.140 with `KERNEL_SERIES=3.18`, 4.19.325 with `KERNEL_SERIES=4.19`); the page's catalog offers Linux 7.3.8 (stable), 6.18.70, 5.15.227, 4.19.325 and 3.18.140 (experimental). The kernel (syscalls, scheduler, memory management, ext4, TCP/IP) is compiled code, not emulated, so programs get Linux's own behavior down to the edge cases. Only user programs are emulated: unmodified aarch64 (arm64) Linux binaries, so Alpine, Debian and Tiny Core packages and LibreELEC's Kodi run as they are.
 
 Open a page and you have a Linux machine with a shell, a package manager, a persistent disk, internet access, and a screen with sound. It runs entirely on your device, with nothing to install and no server, and every layer is open source.
 

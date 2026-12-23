@@ -1,0 +1,2677 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: unkernel <unkernel@localhost>
+Date: Wed, 23 Dec 2026 01:12:45 +0000
+Subject: [PATCH] wip: linux 4.19 arch/wasm UP build
+
+---
+ arch/wasm/Kconfig                      |  27 ++--
+ arch/wasm/Makefile                     |   7 +-
+ arch/wasm/include/asm/Kbuild           |  74 +++++++++-
+ arch/wasm/include/asm/atomic.h         | 185 ++++++++++++++-----------
+ arch/wasm/include/asm/cmpxchg.h        |  16 +++
+ arch/wasm/include/asm/delay.h          |   2 +-
+ arch/wasm/include/asm/futex.h          |   4 +-
+ arch/wasm/include/asm/linkage.h        |   3 +-
+ arch/wasm/include/asm/mmu_context.h    |  15 +-
+ arch/wasm/include/asm/page.h           |  16 ++-
+ arch/wasm/include/asm/pgalloc.h        |  70 +++++++++-
+ arch/wasm/include/asm/pgtable.h        |  64 +++++++++
+ arch/wasm/include/asm/processor.h      |   3 +
+ arch/wasm/include/asm/spinlock.h       |  13 +-
+ arch/wasm/include/asm/spinlock_types.h |  21 +++
+ arch/wasm/include/asm/syscall.h        |  55 +++++---
+ arch/wasm/include/asm/thread_info.h    |  39 +++++-
+ arch/wasm/include/asm/tlbflush.h       |   3 +
+ arch/wasm/include/asm/uaccess.h        |  30 +++-
+ arch/wasm/include/asm/unistd.h         |   2 -
+ arch/wasm/include/asm/wasi.h           |  18 +--
+ arch/wasm/include/uapi/asm/Kbuild      |  24 +++-
+ arch/wasm/include/uapi/asm/unistd.h    |  24 +---
+ arch/wasm/kernel/Makefile              |   1 -
+ arch/wasm/kernel/Makefile.syscalls     |   6 -
+ arch/wasm/kernel/irq.c                 |  14 +-
+ arch/wasm/kernel/process.c             |  54 ++++----
+ arch/wasm/kernel/prof.c                |   6 +-
+ arch/wasm/kernel/ptrace.c              | 141 +++++++------------
+ arch/wasm/kernel/reboot.c              |  23 +--
+ arch/wasm/kernel/setup.c               |   9 +-
+ arch/wasm/kernel/signal.c              |   7 +-
+ arch/wasm/kernel/sync.c                |  43 +++++-
+ arch/wasm/kernel/syscall_table.c       |  18 +--
+ arch/wasm/kernel/traps.c               | 102 +++++++++++++-
+ arch/wasm/kernel/vmlinux.lds.S         |   8 +-
+ arch/wasm/kernel/wasi.c                |   7 +-
+ arch/wasm/lib/delay.c                  |   1 +
+ arch/wasm/lib/multi3.c                 |   2 +
+ arch/wasm/mm/fault.c                   |  34 +++--
+ arch/wasm/mm/init.c                    |  43 +++---
+ arch/wasm/mm/sigpage.c                 |   1 +
+ drivers/tty/hvc/hvc_wasm.c             |  14 +-
+ include/asm-generic/uaccess.h          |   4 +
+ include/asm-generic/vmlinux.lds.h      |   3 +-
+ include/linux/entry-common.h           |  13 ++
+ include/linux/irq-entry-common.h       |  15 ++
+ include/linux/kernel.h                 |   2 +
+ include/linux/kw_park.h                |  96 +++++++++++++
+ include/linux/minmax.h                 |   5 +
+ include/linux/mmap_lock.h              |  16 +++
+ include/uapi/linux/types.h             |   4 +
+ kernel/time/timer.c                    |   3 +
+ scripts/Makefile.build                 |   5 +-
+ scripts/link-vmlinux.sh                |   2 +-
+ scripts/mksysmap                       |   2 +-
+ scripts/mod/mk_elfconfig.c             |  47 ++++---
+ usr/initramfs_data.S                   |  13 ++
+ 58 files changed, 1068 insertions(+), 411 deletions(-)
+ create mode 100644 arch/wasm/include/asm/spinlock_types.h
+ delete mode 100644 arch/wasm/kernel/Makefile.syscalls
+ create mode 100644 include/linux/entry-common.h
+ create mode 100644 include/linux/irq-entry-common.h
+ create mode 100644 include/linux/kw_park.h
+ create mode 100644 include/linux/minmax.h
+ create mode 100644 include/linux/mmap_lock.h
+
+diff --git a/arch/wasm/Kconfig b/arch/wasm/Kconfig
+--- a/arch/wasm/Kconfig
++++ b/arch/wasm/Kconfig
+@@ -16,39 +16,28 @@ config WASM
+ 	default y
+ 	select ARCH_NO_PREEMPT
+ 	# arm64 user ABI: clone(flags, newsp, ptid, tls, ctid), as on arm64.
+-	# arm64's other ABI selects are for compat (AArch32) or BTI/GNU
+-	# property notes, which this port does not have.
+ 	select CLONE_BACKWARDS
+-	# seccomp filters see AUDIT_ARCH_AARCH64 and arm64's syscall numbers.
+ 	select HAVE_ARCH_SECCOMP_FILTER
+-	# ptrace's regsets (arm64's), PTRACE_GET_SYSCALL_INFO, /proc/PID/syscall
+ 	select HAVE_ARCH_TRACEHOOK
+ 	select HAVE_VIRT_CPU_ACCOUNTING_GEN
+-	select HAVE_CONTEXT_TRACKING_USER
+-
+ 	select THREAD_INFO_IN_TASK
+ 	select GENERIC_CPU_DEVICES
+-	select GENERIC_ENTRY
+ 	select GENERIC_IRQ_SHOW
+ 	select GENERIC_CLOCKEVENTS
+ 	select GENERIC_SCHED_CLOCK
+-	# 6.18 CONFIG_TIME_NS depends on GENERIC_GETTIMEOFDAY (the generic
+-	# time namespace data page code in lib/vdso/datastore.o); no vDSO is
+-	# exposed to user space, see asm/vdso/clocksource.h.
+-	select HAVE_GENERIC_VDSO
+-	select GENERIC_GETTIMEOFDAY
+-	select GENERIC_TIME_VSYSCALL
+ 	select HAVE_SYSCALL_TRACEPOINTS
+-	select ARCH_HAVE_PANIC_NOTIFY
+ 	select ARCH_USE_BUILTIN_BSWAP
+-	select ARCH_HAS_UBSAN
+ 	select ARCH_HAS_SYSCALL_WRAPPER
+-	select ARCH_WANT_DEFAULT_TOPDOWN_MMAP_LAYOUT
+ 	select ARCH_HAS_PTE_SPECIAL
+-	select HAVE_PAGE_SIZE_4KB
++	select HAVE_MEMBLOCK
++	select DMA_DIRECT_OPS
++	select NO_BOOTMEM
++	select ARCH_DISCARD_MEMBLOCK
++	select RWSEM_XCHGADD_ALGORITHM
++	select GENERIC_STRNLEN_USER
++	select GENERIC_STRNCPY_FROM_USER
+ 	select VMALLOC_FLAT
+ 	select HAVE_ARCH_MMAP_RND_BITS
+-	select LOCK_MM_AND_FIND_VMA
+ 	select GENERIC_SMP_IDLE_THREAD if SMP
+ 	select ARCH_USE_QUEUED_RWLOCKS if SMP
+ 	select ARCH_TASKS_STAY_ON_CPU if SMP
+@@ -80,7 +69,7 @@ config SMP
+ # Parking every task on demand (arch/wasm/kernel/park.c, linux/kw_park.h),
+ # and the snapshots built on it (kernel.md, Parking).
+ config KW_PARK
+-	def_bool y
++	def_bool n
+ 
+ config 64BIT
+ 	def_bool y
+diff --git a/arch/wasm/Makefile b/arch/wasm/Makefile
+--- a/arch/wasm/Makefile
++++ b/arch/wasm/Makefile
+@@ -6,9 +6,10 @@ KBUILD_DEFCONFIG := kw_defconfig
+ UTS_MACHINE := aarch64
+ 
+ KCFLAGS += -nostdlib -fno-builtin
+-KCFLAGS += -march=wasm64
+-KAFLAGS += -march=wasm64
++KCFLAGS += -march=wasm64 --target=wasm64-linux-musl
++KAFLAGS += -march=wasm64 --target=wasm64-linux-musl
+ KBUILD_LDFLAGS += -mwasm64
++head-y := arch/wasm/kernel/head.o
+ 
+ # An SMP kernel (CONFIG_SMP) always links against a shared memory.
+ ifeq ($(CONFIG_SMP),y)
+@@ -39,7 +40,7 @@ endif
+ # built with stats. kw_abi_version is for the build tools, which read the
+ # number it returns from the module.
+ LDFLAGS_vmlinux += --export-table
+-LDFLAGS_vmlinux += --export=_start --export=ret_from_fork --export=kw_resume
++LDFLAGS_vmlinux += --export=_start --export=ret_from_fork --export-if-defined=kw_resume
+ LDFLAGS_vmlinux += --export=wasm_host_irqs --export=linux_banner
+ LDFLAGS_vmlinux += --export=_end --export=kw_prof
+ LDFLAGS_vmlinux += --export-if-defined=kw_secondary_entry
+diff --git a/arch/wasm/include/asm/Kbuild b/arch/wasm/include/asm/Kbuild
+--- a/arch/wasm/include/asm/Kbuild
++++ b/arch/wasm/include/asm/Kbuild
+@@ -1,11 +1,79 @@
+ # SPDX-License-Identifier: GPL-2.0-only
+-syscall-y += syscall_table_64.h
+-
+ generic-y += asm-offsets.h
++generic-y += bitops.h
++generic-y += bug.h
++generic-y += checksum.h
++generic-y += compat.h
++generic-y += device.h
++generic-y += div64.h
++generic-y += dma-contiguous.h
++generic-y += dma-mapping.h
++generic-y += dma.h
++generic-y += early_ioremap.h
++generic-y += emergency-restart.h
++generic-y += errno.h
++generic-y += exec.h
+ generic-y += extable.h
++generic-y += fb.h
++generic-y += fcntl.h
++generic-y += fixmap.h
++generic-y += ftrace.h
++generic-y += hardirq.h
++generic-y += hugetlb.h
++generic-y += hw_irq.h
++generic-y += ioctl.h
++generic-y += ioctls.h
++generic-y += ipcbuf.h
++generic-y += irq_regs.h
++generic-y += kdebug.h
++generic-y += kmap_types.h
+ generic-y += kvm_para.h
++generic-y += local.h
++generic-y += local64.h
++generic-y += mcs_spinlock.h
++generic-y += mm-arch-hooks.h
++generic-y += mman.h
++generic-y += module.h
++generic-y += msgbuf.h
++generic-y += msi.h
++generic-y += param.h
++generic-y += pci.h
++generic-y += percpu.h
++generic-y += poll.h
++generic-y += posix_types.h
++generic-y += preempt.h
+ generic-y += qrwlock.h
+-generic-y += spinlock_types.h
++generic-y += qspinlock.h
++generic-y += resource.h
++generic-y += rwsem.h
++generic-y += sections.h
++generic-y += segment.h
++generic-y += sembuf.h
++generic-y += serial.h
++generic-y += set_memory.h
++generic-y += setup.h
++generic-y += shmbuf.h
++generic-y += shmparam.h
++generic-y += simd.h
++generic-y += sizes.h
++generic-y += socket.h
++generic-y += sockios.h
++generic-y += stat.h
++generic-y += statfs.h
++generic-y += swab.h
++generic-y += switch_to.h
++generic-y += syscalls.h
++generic-y += termbits.h
++generic-y += termios.h
++generic-y += timex.h
+ generic-y += tlb.h
++generic-y += topology.h
++generic-y += trace_clock.h
++generic-y += types.h
++generic-y += unaligned.h
+ generic-y += user.h
++generic-y += vga.h
+ generic-y += vmlinux.lds.h
++generic-y += word-at-a-time.h
++generic-y += xor.h
++generic-y += kprobes.h
+diff --git a/arch/wasm/include/asm/atomic.h b/arch/wasm/include/asm/atomic.h
+--- a/arch/wasm/include/asm/atomic.h
++++ b/arch/wasm/include/asm/atomic.h
+@@ -1,86 +1,115 @@
+ /* SPDX-License-Identifier: GPL-2.0-only */
+-
+ #ifndef _ASM_WASM_ATOMIC_H
+ #define _ASM_WASM_ATOMIC_H
+ 
+ #include <linux/compiler.h>
++#include <linux/types.h>
++#include <asm/barrier.h>
+ #include <asm/cmpxchg.h>
+-#include <asm/rwonce.h>
+-
+-/*
+- * atomic_read() and atomic_set() are relaxed, so they are READ_ONCE() and
+- * WRITE_ONCE(), which SMP relies on being single-copy atomic anyway. With
+- * wasm atomics a seq_cst store would be an xchg on x86 hosts (about 4 ns
+- * in V8, against 0.2 for a plain store).
+- */
+-#define arch_atomic_read(v)			READ_ONCE((v)->counter)
+-#define arch_atomic_set(v, i)			WRITE_ONCE((v)->counter, (i))
+-
+-#define arch_atomic_cmpxchg(v, old, new)	arch_cmpxchg(&((v)->counter), old, new)
+-#define arch_atomic_xchg(v, new)		arch_xchg(&((v)->counter), new)
+-
+-#define arch_atomic_fetch_add(i, v)		__atomic_fetch_add(&((v)->counter), (i), __ATOMIC_SEQ_CST)
+-#define arch_atomic_fetch_add_relaxed(i, v)	__atomic_fetch_add(&((v)->counter), (i), __ATOMIC_RELAXED)
+-#define arch_atomic_add_return(i, v)		__atomic_add_fetch(&((v)->counter), (i), __ATOMIC_SEQ_CST)
+-#define arch_atomic_add_return_relaxed(i, v)	__atomic_add_fetch(&((v)->counter), (i), __ATOMIC_RELAXED)
+-#define arch_atomic_add				arch_atomic_add_return
+-
+-#define arch_atomic_fetch_sub(i, v)		__atomic_fetch_sub(&((v)->counter), (i), __ATOMIC_SEQ_CST)
+-#define arch_atomic_fetch_sub_relaxed(i, v)	__atomic_fetch_sub(&((v)->counter), (i), __ATOMIC_RELAXED)
+-#define arch_atomic_sub_return(i, v)		__atomic_sub_fetch(&((v)->counter), (i), __ATOMIC_SEQ_CST)
+-#define arch_atomic_sub_return_relaxed(i, v)	__atomic_sub_fetch(&((v)->counter), (i), __ATOMIC_RELAXED)
+-#define arch_atomic_sub				arch_atomic_sub_return
+-
+-#define arch_atomic_fetch_and(i, v)		__atomic_fetch_and(&((v)->counter), (i), __ATOMIC_SEQ_CST)
+-#define arch_atomic_fetch_and_relaxed(i, v)	__atomic_fetch_and(&((v)->counter), (i), __ATOMIC_RELAXED)
+-#define arch_atomic_and(i, v)			__atomic_and_fetch(&((v)->counter), (i), __ATOMIC_SEQ_CST)
+-
+-#define arch_atomic_fetch_or(i, v)		__atomic_fetch_or(&((v)->counter), (i), __ATOMIC_SEQ_CST)
+-#define arch_atomic_fetch_or_relaxed(i, v)	__atomic_fetch_or(&((v)->counter), (i), __ATOMIC_RELAXED)
+-#define arch_atomic_or(i, v)			__atomic_or_fetch(&((v)->counter), (i), __ATOMIC_SEQ_CST)
+-
+-#define arch_atomic_fetch_xor(i, v)		__atomic_fetch_xor(&((v)->counter), (i), __ATOMIC_SEQ_CST)
+-#define arch_atomic_fetch_xor_relaxed(i, v)	__atomic_fetch_xor(&((v)->counter), (i), __ATOMIC_RELAXED)
+-#define arch_atomic_xor(i, v)			__atomic_xor_fetch(&((v)->counter), (i), __ATOMIC_SEQ_CST)
+-
+-/*
+- * Every Wasm RMW is seq_cst, so also acquire and release: the _acquire and
+- * _release forms made from _relaxed ones (linux/atomic/atomic-arch-fallback.h)
+- * need no fence of their own.
+- */
+-#define __atomic_acquire_fence()		barrier()
+-#define __atomic_release_fence()		barrier()
+-
+-#define ATOMIC64_INIT(i) { (i) }
+-
+-#define arch_atomic64_read(v)			READ_ONCE((v)->counter)
+-#define arch_atomic64_set(v, i)			WRITE_ONCE((v)->counter, (i))
+-
+-#define arch_atomic64_cmpxchg(v, old, new)	arch_cmpxchg(&((v)->counter), old, new)
+-#define arch_atomic64_xchg(v, new)		arch_xchg(&((v)->counter), new)
+-
+-#define arch_atomic64_fetch_add(i, v)		__atomic_fetch_add(&((v)->counter), (i), __ATOMIC_SEQ_CST)
+-#define arch_atomic64_fetch_add_relaxed(i, v)	__atomic_fetch_add(&((v)->counter), (i), __ATOMIC_RELAXED)
+-#define arch_atomic64_add_return(i, v)		__atomic_add_fetch(&((v)->counter), (i), __ATOMIC_SEQ_CST)
+-#define arch_atomic64_add_return_relaxed(i, v)	__atomic_add_fetch(&((v)->counter), (i), __ATOMIC_RELAXED)
+-#define arch_atomic64_add			arch_atomic64_add_return
+-
+-#define arch_atomic64_fetch_sub(i, v)		__atomic_fetch_sub(&((v)->counter), (i), __ATOMIC_SEQ_CST)
+-#define arch_atomic64_fetch_sub_relaxed(i, v)	__atomic_fetch_sub(&((v)->counter), (i), __ATOMIC_RELAXED)
+-#define arch_atomic64_sub_return(i, v)		__atomic_sub_fetch(&((v)->counter), (i), __ATOMIC_SEQ_CST)
+-#define arch_atomic64_sub_return_relaxed(i, v)	__atomic_sub_fetch(&((v)->counter), (i), __ATOMIC_RELAXED)
+-#define arch_atomic64_sub			arch_atomic64_sub_return
+-
+-#define arch_atomic64_fetch_and(i, v)		__atomic_fetch_and(&((v)->counter), (i), __ATOMIC_SEQ_CST)
+-#define arch_atomic64_fetch_and_relaxed(i, v)	__atomic_fetch_and(&((v)->counter), (i), __ATOMIC_RELAXED)
+-#define arch_atomic64_and(i, v)			__atomic_and_fetch(&((v)->counter), (i), __ATOMIC_SEQ_CST)
+-
+-#define arch_atomic64_fetch_or(i, v)		__atomic_fetch_or(&((v)->counter), (i), __ATOMIC_SEQ_CST)
+-#define arch_atomic64_fetch_or_relaxed(i, v)	__atomic_fetch_or(&((v)->counter), (i), __ATOMIC_RELAXED)
+-#define arch_atomic64_or(i, v)			__atomic_or_fetch(&((v)->counter), (i), __ATOMIC_SEQ_CST)
+-
+-#define arch_atomic64_fetch_xor(i, v)		__atomic_fetch_xor(&((v)->counter), (i), __ATOMIC_SEQ_CST)
+-#define arch_atomic64_fetch_xor_relaxed(i, v)	__atomic_fetch_xor(&((v)->counter), (i), __ATOMIC_RELAXED)
+-#define arch_atomic64_xor(i, v)			__atomic_xor_fetch(&((v)->counter), (i), __ATOMIC_SEQ_CST)
+ 
++#define ATOMIC_INIT(i)	{ (i) }
++
++#ifdef __KERNEL__
++
++#define atomic_read(v)		READ_ONCE((v)->counter)
++#define atomic_set(v, i)	WRITE_ONCE((v)->counter, (i))
++
++#define atomic_add(i, v)	((void)__atomic_fetch_add(&(v)->counter, (i), __ATOMIC_SEQ_CST))
++#define atomic_sub(i, v)	((void)__atomic_fetch_sub(&(v)->counter, (i), __ATOMIC_SEQ_CST))
++#define atomic_add_return(i, v)	__atomic_add_fetch(&(v)->counter, (i), __ATOMIC_SEQ_CST)
++#define atomic_sub_return(i, v)	__atomic_sub_fetch(&(v)->counter, (i), __ATOMIC_SEQ_CST)
++
++static inline int __atomic_add_unless(atomic_t *v, int a, int u)
++{
++	int c = atomic_read(v), old;
++
++	while (c != u && (old = __atomic_compare_exchange_n(
++			&v->counter, &c, c + a, 0,
++			__ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) == 0) {
++		/* c was updated by the failed compare-exchange */
++		if (c == u)
++			break;
++	}
++	return c;
++}
++#define atomic_inc_not_zero(v)	atomic_add_unless((v), 1, 0)
++
++static inline int atomic_cmpxchg(atomic_t *v, int old, int new)
++{
++	int expected = old;
++
++	__atomic_compare_exchange_n(&v->counter, &expected, new, 0,
++				    __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
++	return expected;
++}
++
++#define atomic_xchg(v, new)	__atomic_exchange_n(&(v)->counter, (new), __ATOMIC_SEQ_CST)
++#define atomic_try_cmpxchg(v, old, new) \
++({ \
++	int *__o = (old); \
++	__atomic_compare_exchange_n(&(v)->counter, __o, (new), 0, \
++				    __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST); \
++})
++#define atomic_fetch_add(i, v)	__atomic_fetch_add(&(v)->counter, (i), __ATOMIC_SEQ_CST)
++#define atomic_fetch_sub(i, v)	__atomic_fetch_sub(&(v)->counter, (i), __ATOMIC_SEQ_CST)
++#define atomic_fetch_and(i, v)	__atomic_fetch_and(&(v)->counter, (i), __ATOMIC_SEQ_CST)
++#define atomic_fetch_or(i, v)	__atomic_fetch_or(&(v)->counter, (i), __ATOMIC_SEQ_CST)
++#define atomic_fetch_xor(i, v)	__atomic_fetch_xor(&(v)->counter, (i), __ATOMIC_SEQ_CST)
++#define atomic_and(i, v)	((void)__atomic_fetch_and(&(v)->counter, (i), __ATOMIC_SEQ_CST))
++#define atomic_or(i, v)		((void)__atomic_fetch_or(&(v)->counter, (i), __ATOMIC_SEQ_CST))
++#define atomic_xor(i, v)	((void)__atomic_fetch_xor(&(v)->counter, (i), __ATOMIC_SEQ_CST))
++#define atomic_andnot(i, v)	((void)__atomic_fetch_and(&(v)->counter, ~(i), __ATOMIC_SEQ_CST))
++#define atomic_fetch_andnot(i, v) __atomic_fetch_and(&(v)->counter, ~(i), __ATOMIC_SEQ_CST)
++
++#define atomic_inc(v)		atomic_add(1, v)
++#define atomic_dec(v)		atomic_sub(1, v)
++#define atomic_inc_and_test(v)	(atomic_add_return(1, v) == 0)
++#define atomic_dec_and_test(v)	(atomic_sub_return(1, v) == 0)
++#define atomic_inc_return(v)	(atomic_add_return(1, v))
++#define atomic_dec_return(v)	(atomic_sub_return(1, v))
++#define atomic_sub_and_test(i, v) (atomic_sub_return(i, v) == 0)
++#define atomic_add_negative(i, v) (atomic_add_return(i, v) < 0)
++
++#define ATOMIC64_INIT(i)	{ (i) }
++
++#define atomic64_read(v)	READ_ONCE((v)->counter)
++#define atomic64_set(v, i)	WRITE_ONCE((v)->counter, (i))
++
++#define atomic64_add(i, v)	((void)__atomic_fetch_add(&(v)->counter, (i), __ATOMIC_SEQ_CST))
++#define atomic64_sub(i, v)	((void)__atomic_fetch_sub(&(v)->counter, (i), __ATOMIC_SEQ_CST))
++#define atomic64_add_return(i, v)	__atomic_add_fetch(&(v)->counter, (i), __ATOMIC_SEQ_CST)
++#define atomic64_sub_return(i, v)	__atomic_sub_fetch(&(v)->counter, (i), __ATOMIC_SEQ_CST)
++#define atomic64_and(i, v)	((void)__atomic_fetch_and(&(v)->counter, (i), __ATOMIC_SEQ_CST))
++#define atomic64_or(i, v)	((void)__atomic_fetch_or(&(v)->counter, (i), __ATOMIC_SEQ_CST))
++#define atomic64_xor(i, v)	((void)__atomic_fetch_xor(&(v)->counter, (i), __ATOMIC_SEQ_CST))
++#define atomic64_fetch_add(i, v)	__atomic_fetch_add(&(v)->counter, (i), __ATOMIC_SEQ_CST)
++#define atomic64_fetch_sub(i, v)	__atomic_fetch_sub(&(v)->counter, (i), __ATOMIC_SEQ_CST)
++#define atomic64_fetch_and(i, v)	__atomic_fetch_and(&(v)->counter, (i), __ATOMIC_SEQ_CST)
++#define atomic64_fetch_or(i, v)	__atomic_fetch_or(&(v)->counter, (i), __ATOMIC_SEQ_CST)
++#define atomic64_fetch_xor(i, v)	__atomic_fetch_xor(&(v)->counter, (i), __ATOMIC_SEQ_CST)
++#define atomic64_or(i, v)	((void)__atomic_fetch_or(&(v)->counter, (i), __ATOMIC_SEQ_CST))
++#define atomic64_xor(i, v)	((void)__atomic_fetch_xor(&(v)->counter, (i), __ATOMIC_SEQ_CST))
++
++static inline long atomic64_cmpxchg(atomic64_t *v, long old, long new)
++{
++	long expected = old;
++
++	__atomic_compare_exchange_n(&v->counter, &expected, new, 0,
++				    __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
++	return expected;
++}
++
++#define atomic64_xchg(v, new)	__atomic_exchange_n(&(v)->counter, (new), __ATOMIC_SEQ_CST)
++
++#define atomic64_add_negative(a, v)	(atomic64_add_return((a), (v)) < 0)
++#define atomic64_inc(v)			atomic64_add(1LL, (v))
++#define atomic64_inc_return(v)		atomic64_add_return(1LL, (v))
++#define atomic64_inc_and_test(v)	(atomic64_inc_return(v) == 0)
++#define atomic64_sub_and_test(a, v)	(atomic64_sub_return((a), (v)) == 0)
++#define atomic64_dec(v)			atomic64_sub(1LL, (v))
++#define atomic64_dec_return(v)		atomic64_sub_return(1LL, (v))
++#define atomic64_dec_and_test(v)	(atomic64_dec_return((v)) == 0)
++#define atomic64_inc_not_zero(v)	atomic64_add_unless((v), 1LL, 0LL)
++
++#endif /* __KERNEL__ */
+ #endif /* _ASM_WASM_ATOMIC_H */
+diff --git a/arch/wasm/include/asm/cmpxchg.h b/arch/wasm/include/asm/cmpxchg.h
+--- a/arch/wasm/include/asm/cmpxchg.h
++++ b/arch/wasm/include/asm/cmpxchg.h
+@@ -108,4 +108,20 @@ static __always_inline unsigned long long __generic_cmpxchg(volatile void *ptr,
+ #define arch_cmpxchg_local	arch_cmpxchg
+ #define arch_cmpxchg64_local	arch_cmpxchg
+ 
++/* 4.19 expects the xchg/cmpxchg names directly from asm/cmpxchg.h. */
++#define xchg(ptr, x)		arch_xchg((ptr), (x))
++#define xchg_relaxed(ptr, x)	arch_xchg((ptr), (x))
++#define xchg_acquire(ptr, x)	arch_xchg((ptr), (x))
++#define xchg_release(ptr, x)	arch_xchg((ptr), (x))
++#define cmpxchg(ptr, o, n)	arch_cmpxchg((ptr), (o), (n))
++#define cmpxchg_relaxed(ptr, o, n) arch_cmpxchg((ptr), (o), (n))
++#define cmpxchg_acquire(ptr, o, n) arch_cmpxchg((ptr), (o), (n))
++#define cmpxchg_release(ptr, o, n) arch_cmpxchg((ptr), (o), (n))
++#define cmpxchg_local(ptr, o, n) arch_cmpxchg((ptr), (o), (n))
++#define cmpxchg64(ptr, o, n)	arch_cmpxchg((ptr), (o), (n))
++#define cmpxchg64_local(ptr, o, n) arch_cmpxchg((ptr), (o), (n))
++#define cmpxchg64_relaxed(ptr, o, n) arch_cmpxchg((ptr), (o), (n))
++#define cmpxchg64_acquire(ptr, o, n) arch_cmpxchg((ptr), (o), (n))
++#define cmpxchg64_release(ptr, o, n) arch_cmpxchg((ptr), (o), (n))
++
+ #endif /* _ASM_WASM_CMPXCHG_H */
+diff --git a/arch/wasm/include/asm/delay.h b/arch/wasm/include/asm/delay.h
+--- a/arch/wasm/include/asm/delay.h
++++ b/arch/wasm/include/asm/delay.h
+@@ -8,7 +8,7 @@
+ #ifndef _ASM_WASM_DELAY_H
+ #define _ASM_WASM_DELAY_H
+ 
+-#include <vdso/time64.h>
++#include <linux/time64.h>
+ 
+ extern void __delay(unsigned long loops);
+ 
+diff --git a/arch/wasm/include/asm/futex.h b/arch/wasm/include/asm/futex.h
+--- a/arch/wasm/include/asm/futex.h
++++ b/arch/wasm/include/asm/futex.h
+@@ -21,7 +21,7 @@ static inline int futex_atomic_cmpxchg_inatomic(u32 *uval, u32 __user *uaddr,
+ {
+ 	u32 *p;
+ 
+-	if (!access_ok(uaddr, sizeof(u32)))
++	if (!access_ok(VERIFY_WRITE, uaddr, sizeof(u32)))
+ 		return -EFAULT;
+ 	p = kw_user_addr(uaddr, sizeof(u32), true);
+ 	if (!p)
+@@ -38,7 +38,7 @@ static inline int arch_futex_atomic_op_inuser(int op, u32 oparg, int *oval,
+ {
+ 	u32 *p, old;
+ 
+-	if (!access_ok(uaddr, sizeof(u32)))
++	if (!access_ok(VERIFY_WRITE, uaddr, sizeof(u32)))
+ 		return -EFAULT;
+ 	p = kw_user_addr(uaddr, sizeof(u32), true);
+ 	if (!p)
+diff --git a/arch/wasm/include/asm/linkage.h b/arch/wasm/include/asm/linkage.h
+--- a/arch/wasm/include/asm/linkage.h
++++ b/arch/wasm/include/asm/linkage.h
+@@ -7,7 +7,8 @@
+ 				 ".type " #x ", @function\n\t"		\
+ 				 ".set " #x ", sys_ni_syscall\n\t")
+ 
+-/* Not supported in Wasm. */
++
++/* Not supported in Wasm (computed goto). */
+ #define _THIS_IP_ (0)
+ 
+ #define ASM_NL \n
+diff --git a/arch/wasm/include/asm/mmu_context.h b/arch/wasm/include/asm/mmu_context.h
+--- a/arch/wasm/include/asm/mmu_context.h
++++ b/arch/wasm/include/asm/mmu_context.h
+@@ -18,6 +18,10 @@ static inline void activate_mm(struct mm_struct *prev, struct mm_struct *next)
+ #ifdef CONFIG_SMP
+ #define enter_lazy_tlb enter_lazy_tlb
+ void enter_lazy_tlb(struct mm_struct *mm, struct task_struct *tsk);
++#else
++static inline void enter_lazy_tlb(struct mm_struct *mm, struct task_struct *tsk)
++{
++}
+ #endif
+ 
+ void kw_mm_release(struct mm_struct *mm);
+@@ -28,6 +32,15 @@ static inline void destroy_context(struct mm_struct *mm)
+ 	kw_mm_release(mm);
+ }
+ 
+-#include <asm-generic/mmu_context.h>
++static inline int init_new_context(struct task_struct *tsk,
++				   struct mm_struct *mm)
++{
++	return 0;
++}
++
++static inline void deactivate_mm(struct task_struct *task,
++				 struct mm_struct *mm)
++{
++}
+ 
+ #endif /* _ASM_WASM_MMU_CONTEXT_H */
+diff --git a/arch/wasm/include/asm/page.h b/arch/wasm/include/asm/page.h
+--- a/arch/wasm/include/asm/page.h
++++ b/arch/wasm/include/asm/page.h
+@@ -3,8 +3,11 @@
+ #ifndef _ASM_WASM_PAGE_H
+ #define _ASM_WASM_PAGE_H
+ 
+-/* PAGE_SHIFT, PAGE_SIZE, ... derived from CONFIG_PAGE_SHIFT. */
+-#include <vdso/page.h>
++/* 4.19 has no include/vdso/page.h / CONFIG_PAGE_SHIFT. */
++#include <linux/const.h>
++#define PAGE_SHIFT	12
++#define PAGE_SIZE	(_AC(1, UL) << PAGE_SHIFT)
++#define PAGE_MASK	(~(PAGE_SIZE - 1))
+ 
+ #include <asm/setup.h>
+ 
+@@ -68,12 +71,21 @@ typedef struct page *pgtable_t;
+ extern unsigned long memory_start;
+ extern unsigned long memory_end;
+ 
++extern int pfn_valid(unsigned long pfn);
++
+ #define virt_addr_valid(kaddr)	((unsigned long)(kaddr) >= memory_start && \
+ 				 (unsigned long)(kaddr) < memory_end)
+ 
++#define VM_DATA_DEFAULT_FLAGS \
++	(((current->personality & READ_IMPLIES_EXEC) ? VM_EXEC : 0) | \
++	 VM_READ | VM_WRITE | VM_MAYREAD | VM_MAYWRITE | VM_MAYEXEC)
++
+ #include <asm-generic/memory_model.h>
+ #include <asm-generic/getorder.h>
+ 
++#define page_to_phys(page)	__pfn_to_phys(page_to_pfn(page))
++#define page_to_bus(page)	page_to_phys(page)
++
+ #endif /* !__ASSEMBLER__ */
+ 
+ #endif /* _ASM_WASM_PAGE_H */
+diff --git a/arch/wasm/include/asm/pgalloc.h b/arch/wasm/include/asm/pgalloc.h
+--- a/arch/wasm/include/asm/pgalloc.h
++++ b/arch/wasm/include/asm/pgalloc.h
+@@ -6,7 +6,61 @@
+ #include <linux/mm.h>
+ #include <asm/tlb.h>
+ 
+-#include <asm-generic/pgalloc.h>
++#define check_pgt_cache()		do { } while (0)
++
++static inline pmd_t *pmd_alloc_one(struct mm_struct *mm, unsigned long addr)
++{
++	return (pmd_t *)__get_free_page(GFP_KERNEL | __GFP_RETRY_MAYFAIL | __GFP_ZERO);
++}
++
++static inline void pmd_free(struct mm_struct *mm, pmd_t *pmd)
++{
++	if (pmd)
++		free_page((unsigned long)pmd);
++}
++
++static inline pud_t *pud_alloc_one(struct mm_struct *mm, unsigned long addr)
++{
++	return (pud_t *)__get_free_page(GFP_KERNEL | __GFP_RETRY_MAYFAIL | __GFP_ZERO);
++}
++
++static inline void pud_free(struct mm_struct *mm, pud_t *pud)
++{
++	if (pud)
++		free_page((unsigned long)pud);
++}
++
++static inline pte_t *pte_alloc_one_kernel(struct mm_struct *mm,
++					  unsigned long addr)
++{
++	return (pte_t *)__get_free_page(GFP_KERNEL | __GFP_RETRY_MAYFAIL | __GFP_ZERO);
++}
++
++static inline pgtable_t pte_alloc_one(struct mm_struct *mm,
++				      unsigned long addr)
++{
++	struct page *pte = alloc_page(GFP_KERNEL | __GFP_RETRY_MAYFAIL | __GFP_ZERO);
++
++	if (!pte)
++		return NULL;
++	if (!pgtable_page_ctor(pte)) {
++		__free_page(pte);
++		return NULL;
++	}
++	return pte;
++}
++
++static inline void pte_free_kernel(struct mm_struct *mm, pte_t *pte)
++{
++	if (pte)
++		free_page((unsigned long)pte);
++}
++
++static inline void pte_free(struct mm_struct *mm, pgtable_t pte)
++{
++	pgtable_page_dtor(pte);
++	__free_page(pte);
++}
+ 
+ static inline void pmd_populate_kernel(struct mm_struct *mm, pmd_t *pmd,
+ 				       pte_t *pte)
+@@ -31,12 +85,16 @@ static inline void p4d_populate(struct mm_struct *mm, p4d_t *p4d, pud_t *pud)
+ }
+ 
+ extern pgd_t *pgd_alloc(struct mm_struct *mm);
++extern void pgd_free(struct mm_struct *mm, pgd_t *pgd);
+ 
+ #define __pte_free_tlb(tlb, pte, address) \
+-	tlb_remove_ptdesc((tlb), page_ptdesc(pte))
+-#define __pmd_free_tlb(tlb, pmd, address) \
+-	tlb_remove_ptdesc((tlb), virt_to_ptdesc(pmd))
+-#define __pud_free_tlb(tlb, pud, address) \
+-	tlb_remove_ptdesc((tlb), virt_to_ptdesc(pud))
++do { \
++	pgtable_page_dtor(pte); \
++	tlb_remove_page((tlb), pte); \
++} while (0)
++#define __pmd_free_tlb(tlb, pmd, address)	pmd_free((tlb)->mm, pmd)
++#define __pud_free_tlb(tlb, pud, address)	pud_free((tlb)->mm, pud)
++
++#define pmd_pgtable(pmd)	pmd_page(pmd)
+ 
+ #endif /* _ASM_WASM_PGALLOC_H */
+diff --git a/arch/wasm/include/asm/pgtable.h b/arch/wasm/include/asm/pgtable.h
+--- a/arch/wasm/include/asm/pgtable.h
++++ b/arch/wasm/include/asm/pgtable.h
+@@ -34,6 +34,10 @@
+ #define PTRS_PER_PMD	512
+ #define PTRS_PER_PTE	512
+ 
++#define pgd_index(address)	(((address) >> PGDIR_SHIFT) & (PTRS_PER_PGD - 1))
++#define pgd_offset(mm, address)	((mm)->pgd + pgd_index(address))
++#define pgd_offset_k(address)	(swapper_pg_dir + pgd_index(address))
++
+ #define USER_PTRS_PER_PGD	(TASK_SIZE / PGDIR_SIZE)
+ #define FIRST_USER_ADDRESS	0UL
+ 
+@@ -77,6 +81,26 @@
+ #define PAGE_SHARED_EXEC	PAGE_WRITE_EXEC
+ #define PAGE_READONLY		PAGE_READ
+ 
++/* MAP_PRIVATE permissions: xwr (copy-on-write) */
++#define __P000	PAGE_NONE
++#define __P001	PAGE_READ
++#define __P010	PAGE_COPY
++#define __P011	PAGE_COPY
++#define __P100	PAGE_EXEC
++#define __P101	PAGE_READ_EXEC
++#define __P110	PAGE_COPY_EXEC
++#define __P111	PAGE_COPY_EXEC
++
++/* MAP_SHARED permissions: xwr */
++#define __S000	PAGE_NONE
++#define __S001	PAGE_READ
++#define __S010	PAGE_SHARED
++#define __S011	PAGE_SHARED
++#define __S100	PAGE_EXEC
++#define __S101	PAGE_READ_EXEC
++#define __S110	PAGE_SHARED_EXEC
++#define __S111	PAGE_SHARED_EXEC
++
+ #define _PAGE_KERNEL	(_PAGE_READ | _PAGE_WRITE | _PAGE_PRESENT | \
+ 			 _PAGE_ACCESSED | _PAGE_DIRTY | _PAGE_GLOBAL)
+ #define PAGE_KERNEL		__pgprot(_PAGE_KERNEL)
+@@ -110,6 +134,8 @@ static inline pte_t pfn_pte(unsigned long pfn, pgprot_t prot)
+ 	return __pte((pfn << _PAGE_PFN_SHIFT) | pgprot_val(prot));
+ }
+ 
++#define mk_pte(page, pgprot)	pfn_pte(page_to_pfn(page), (pgprot))
++
+ static inline unsigned long pte_pfn(pte_t pte)
+ {
+ 	return __page_val_to_pfn(pte_val(pte));
+@@ -254,6 +280,29 @@ static inline pud_t *p4d_pgtable(p4d_t p4d)
+ 
+ #define p4d_page(p4d)	pfn_to_page(p4d_pfn(p4d))
+ 
++/* 4.19 generic mm code uses these helpers. */
++#define pud_index(address)	(((address) >> PUD_SHIFT) & (PTRS_PER_PUD - 1))
++static inline pud_t *pud_offset(p4d_t *p4d, unsigned long address)
++{
++	return p4d_pgtable(*p4d) + pud_index(address);
++}
++
++#define pmd_index(address)	(((address) >> PMD_SHIFT) & (PTRS_PER_PMD - 1))
++static inline pmd_t *pmd_offset(pud_t *pud, unsigned long address)
++{
++	return pud_pgtable(*pud) + pmd_index(address);
++}
++
++#define pte_index(address)	(((address) >> PAGE_SHIFT) & (PTRS_PER_PTE - 1))
++static inline pte_t *pte_offset_kernel(pmd_t *pmd, unsigned long address)
++{
++	return (pte_t *)pmd_page_vaddr(*pmd) + pte_index(address);
++}
++#define pte_offset_map(dir, address)	pte_offset_kernel((dir), (address))
++#define pte_offset_map_nested(dir, address) pte_offset_kernel((dir), (address))
++#define pte_unmap(pte)			((void)(pte))
++#define pte_unmap_nested(pte)		do { } while (0)
++
+ /* --- PTE level -------------------------------------------------------- */
+ 
+ static inline int pte_present(pte_t pte)
+@@ -319,6 +368,8 @@ static inline pte_t pte_mkwrite_novma(pte_t pte)
+ 	return __pte(pte_val(pte) | _PAGE_WRITE);
+ }
+ 
++#define pte_mkwrite(pte)	pte_mkwrite_novma(pte)
++
+ static inline pte_t pte_mkdirty(pte_t pte)
+ {
+ 	return __pte(pte_val(pte) | _PAGE_DIRTY);
+@@ -356,6 +407,11 @@ static inline pte_t pte_modify(pte_t pte, pgprot_t newprot)
+ 
+ #define pgprot_noncached(prot)		(prot)
+ #define pgprot_writecombine(prot)	(prot)
++#define pgprot_decrypted(prot)		(prot)
++
++static inline void pgtable_cache_init(void)
++{
++}
+ 
+ /*
+  * PTE updates. The emulator caches translations, so every change that may
+@@ -367,6 +423,12 @@ static inline void set_pte(pte_t *ptep, pte_t pte)
+ 	WRITE_ONCE(*ptep, pte);
+ }
+ 
++static inline void set_pte_at(struct mm_struct *mm, unsigned long addr,
++			      pte_t *ptep, pte_t pte)
++{
++	set_pte(ptep, pte);
++}
++
+ #define set_ptes set_ptes
+ static inline void set_ptes(struct mm_struct *mm, unsigned long addr,
+ 			    pte_t *ptep, pte_t pte, unsigned int nr)
+@@ -530,6 +592,8 @@ static inline pte_t pte_swp_clear_exclusive(pte_t pte)
+ 
+ #define kern_addr_valid(addr)	(1)
+ 
++#include <asm-generic/pgtable.h>
++
+ #endif /* !__ASSEMBLER__ */
+ 
+ #endif /* _ASM_WASM_PGTABLE_H */
+diff --git a/arch/wasm/include/asm/processor.h b/arch/wasm/include/asm/processor.h
+--- a/arch/wasm/include/asm/processor.h
++++ b/arch/wasm/include/asm/processor.h
+@@ -28,6 +28,9 @@
+ struct task_struct;
+ struct pt_regs;
+ 
++extern void release_thread(struct task_struct *);
++extern unsigned long get_wchan(struct task_struct *);
++
+ #ifdef CONFIG_SMP
+ /*
+  * A CPU spinning with interrupts on (a lock, a csd wait) takes pending
+diff --git a/arch/wasm/include/asm/spinlock.h b/arch/wasm/include/asm/spinlock.h
+--- a/arch/wasm/include/asm/spinlock.h
++++ b/arch/wasm/include/asm/spinlock.h
+@@ -24,7 +24,7 @@
+  * turns 0 takes a ticket. arch_spin_is_contended() sees only tickets.
+  */
+ #include <linux/atomic.h>
+-#include <asm-generic/spinlock_types.h>
++#include <asm/spinlock_types.h>
+ 
+ void kw_ticket_wait(arch_spinlock_t *lock, u16 ticket);
+ void kw_ticket_kick(arch_spinlock_t *lock);
+@@ -91,6 +91,17 @@ static __always_inline int arch_spin_is_contended(arch_spinlock_t *lock)
+ }
+ #define arch_spin_is_contended arch_spin_is_contended
+ 
++/* 3.18 generic spinlock/rwlock API expects these arch hooks. */
++#define arch_spin_lock_flags(lock, flags) arch_spin_lock(lock)
++#define arch_spin_unlock_wait(lock) \
++	do { while (arch_spin_is_locked(lock)) cpu_relax(); } while (0)
++
+ #include <asm/qrwlock.h>
+ 
++#define arch_read_lock_flags(lock, flags) arch_read_lock(lock)
++#define arch_write_lock_flags(lock, flags) arch_write_lock(lock)
++#define arch_spin_relax(lock) cpu_relax()
++#define arch_read_relax(lock) cpu_relax()
++#define arch_write_relax(lock) cpu_relax()
++
+ #endif /* _ASM_WASM_SPINLOCK_H */
+diff --git a/arch/wasm/include/asm/spinlock_types.h b/arch/wasm/include/asm/spinlock_types.h
+new file mode 100644
+--- /dev/null
++++ b/arch/wasm/include/asm/spinlock_types.h
+@@ -0,0 +1,21 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++#ifndef _ASM_WASM_SPINLOCK_TYPES_H
++#define _ASM_WASM_SPINLOCK_TYPES_H
++
++#include <linux/types.h>
++
++typedef struct {
++	union {
++		atomic_t val;
++		struct {
++			u16 owner;
++			u16 next;
++		};
++	};
++} __aligned(4) arch_spinlock_t;
++
++#define __ARCH_SPIN_LOCK_UNLOCKED { { .val = { .counter = 0 } } }
++
++#include <asm-generic/qrwlock_types.h>
++
++#endif
+diff --git a/arch/wasm/include/asm/syscall.h b/arch/wasm/include/asm/syscall.h
+--- a/arch/wasm/include/asm/syscall.h
++++ b/arch/wasm/include/asm/syscall.h
+@@ -7,6 +7,7 @@
+ #include <linux/sched.h>
+ #include <linux/err.h>
+ #include <asm/ptrace.h>
++#include <linux/string.h>
+ 
+ /*
+  * arm64 syscall convention: x8 = nr, x0..x5 = args, x0 = return. As on
+@@ -14,8 +15,9 @@
+  * NT_ARM_SYSTEM_CALL), and the first argument in orig_x0.
+  */
+ 
+-typedef long (*syscall_t)(const struct pt_regs *);
+-extern void * const sys_call_table[];
++typedef long (*syscall_fn_t)(const struct pt_regs *regs);
++typedef syscall_fn_t syscall_t;
++extern const syscall_fn_t sys_call_table[];
+ 
+ static inline int syscall_get_nr(struct task_struct *task, struct pt_regs *regs)
+ {
+@@ -57,30 +59,51 @@ static inline void syscall_set_return_value(struct task_struct *task,
+ 
+ static inline void syscall_get_arguments(struct task_struct *task,
+ 					 struct pt_regs *regs,
++					 unsigned int i, unsigned int n,
+ 					 unsigned long *args)
+ {
+-	args[0] = regs->orig_x0;
+-	args[1] = regs->user.x[1];
+-	args[2] = regs->user.x[2];
+-	args[3] = regs->user.x[3];
+-	args[4] = regs->user.x[4];
+-	args[5] = regs->user.x[5];
++	unsigned long all[6];
++
++	all[0] = regs->orig_x0;
++	all[1] = regs->user.x[1];
++	all[2] = regs->user.x[2];
++	all[3] = regs->user.x[3];
++	all[4] = regs->user.x[4];
++	all[5] = regs->user.x[5];
++	if (i > 6)
++		return;
++	if (i + n > 6)
++		n = 6 - i;
++	memcpy(args, &all[i], n * sizeof(*args));
+ }
+ 
+ static inline void syscall_set_arguments(struct task_struct *task,
+ 					 struct pt_regs *regs,
++					 unsigned int i, unsigned int n,
+ 					 const unsigned long *args)
+ {
+-	regs->orig_x0 = args[0];
+-	regs->user.x[0] = args[0];
+-	regs->user.x[1] = args[1];
+-	regs->user.x[2] = args[2];
+-	regs->user.x[3] = args[3];
+-	regs->user.x[4] = args[4];
+-	regs->user.x[5] = args[5];
++	unsigned long all[6];
++
++	all[0] = regs->orig_x0;
++	all[1] = regs->user.x[1];
++	all[2] = regs->user.x[2];
++	all[3] = regs->user.x[3];
++	all[4] = regs->user.x[4];
++	all[5] = regs->user.x[5];
++	if (i > 6)
++		return;
++	if (i + n > 6)
++		n = 6 - i;
++	memcpy(&all[i], args, n * sizeof(*args));
++	regs->orig_x0 = regs->user.x[0] = all[0];
++	regs->user.x[1] = all[1];
++	regs->user.x[2] = all[2];
++	regs->user.x[3] = all[3];
++	regs->user.x[4] = all[4];
++	regs->user.x[5] = all[5];
+ }
+ 
+-static inline int syscall_get_arch(struct task_struct *task)
++static inline int syscall_get_arch(void)
+ {
+ 	return AUDIT_ARCH_AARCH64;
+ }
+diff --git a/arch/wasm/include/asm/thread_info.h b/arch/wasm/include/asm/thread_info.h
+--- a/arch/wasm/include/asm/thread_info.h
++++ b/arch/wasm/include/asm/thread_info.h
+@@ -18,16 +18,23 @@
+ 
+ #ifndef __ASSEMBLER__
+ 
++typedef unsigned long mm_segment_t;
++
++#ifndef KERNEL_DS
++#define KERNEL_DS	(-1UL)
++#endif
++
+ struct thread_info {
+ 	unsigned long		flags;		/* low level flags */
++	mm_segment_t		addr_limit;	/* address limit */
+ 	int			preempt_count;
+ 	unsigned int		cpu;
+-	unsigned long		syscall_work;	/* SYSCALL_WORK_ flags */
+ };
+ 
+ #define INIT_THREAD_INFO(tsk)			\
+ {						\
+ 	.flags = 0,				\
++	.addr_limit = KERNEL_DS,		\
+ 	.preempt_count = INIT_PREEMPT_COUNT,	\
+ }
+ 
+@@ -36,7 +43,29 @@ void arch_setup_new_exec(void);
+ 
+ #endif /* !__ASSEMBLER__ */
+ 
+-#include <asm-generic/thread_info_tif.h>
++/* Generic TIF bits for 4.19. */
++#define TIF_SIGPENDING		0
++#define TIF_NEED_RESCHED	1
++#define TIF_NOTIFY_RESUME	2
++#define TIF_UPROBE		3
++#define TIF_MEMDIE		4
++#define TIF_SYSCALL_TRACE	5
++#define TIF_SYSCALL_TRACEPOINT	6
++#define TIF_SYSCALL_AUDIT	7
++#define TIF_SECCOMP		8
++#define TIF_PATCH_PENDING	9
++#define TIF_NOTIFY_SIGNAL	10
++#define _TIF_SIGPENDING		(1 << TIF_SIGPENDING)
++#define _TIF_NEED_RESCHED	(1 << TIF_NEED_RESCHED)
++#define _TIF_NOTIFY_RESUME	(1 << TIF_NOTIFY_RESUME)
++#define _TIF_UPROBE		(1 << TIF_UPROBE)
++#define _TIF_MEMDIE		(1 << TIF_MEMDIE)
++#define _TIF_SYSCALL_TRACE	(1 << TIF_SYSCALL_TRACE)
++#define _TIF_SYSCALL_TRACEPOINT	(1 << TIF_SYSCALL_TRACEPOINT)
++#define _TIF_SYSCALL_AUDIT	(1 << TIF_SYSCALL_AUDIT)
++#define _TIF_SECCOMP		(1 << TIF_SECCOMP)
++#define _TIF_PATCH_PENDING	(1 << TIF_PATCH_PENDING)
++#define _TIF_NOTIFY_SIGNAL	(1 << TIF_NOTIFY_SIGNAL)
+ 
+ /* Architecture specific bits (16-31): */
+ #define TIF_NEVER_RUN		16	/* was never run by the scheduler */
+@@ -48,4 +77,10 @@ void arch_setup_new_exec(void);
+ #define TIF_SINGLESTEP		18
+ #define _TIF_SINGLESTEP		(1 << TIF_SINGLESTEP)
+ 
++#define _TIF_WORK_MASK		(_TIF_NEED_RESCHED | _TIF_SIGPENDING | \
++				 _TIF_NOTIFY_RESUME | _TIF_UPROBE | \
++				 _TIF_KW_MOVE)
++#define _TIF_SYSCALL_WORK	(_TIF_SYSCALL_TRACE | _TIF_SYSCALL_AUDIT | \
++				 _TIF_SYSCALL_TRACEPOINT | _TIF_SECCOMP)
++
+ #endif /* _ASM_WASM_THREAD_INFO_H */
+diff --git a/arch/wasm/include/asm/tlbflush.h b/arch/wasm/include/asm/tlbflush.h
+--- a/arch/wasm/include/asm/tlbflush.h
++++ b/arch/wasm/include/asm/tlbflush.h
+@@ -15,6 +15,9 @@ void flush_tlb_page(struct vm_area_struct *vma, unsigned long addr);
+ void flush_tlb_range(struct vm_area_struct *vma, unsigned long start,
+ 		     unsigned long end);
+ 
++struct mmu_gather;
++#define tlb_flush(tlb)		flush_tlb_mm((tlb)->mm)
++
+ /* wasm_yield() from task context; SMP: flushes do not wait for it (tlb.c). */
+ #ifdef CONFIG_SMP
+ void kw_yield_to_host(void);
+diff --git a/arch/wasm/include/asm/uaccess.h b/arch/wasm/include/asm/uaccess.h
+--- a/arch/wasm/include/asm/uaccess.h
++++ b/arch/wasm/include/asm/uaccess.h
+@@ -11,8 +11,32 @@
+ 
+ #include <linux/compiler.h>
+ #include <linux/types.h>
+-#include <linux/unaligned.h>
++#include <asm/unaligned.h>
+ #include <asm/errno.h>
++#include <asm/thread_info.h>
++#include <asm/processor.h>
++
++#ifndef VERIFY_READ
++#define VERIFY_READ	0
++#define VERIFY_WRITE	1
++#endif
++
++#ifndef KERNEL_DS
++#define KERNEL_DS	(-1UL)
++#endif
++#define get_ds()	(KERNEL_DS)
++#define USER_DS		TASK_SIZE
++#define get_fs()	(current_thread_info()->addr_limit)
++static inline void set_fs(mm_segment_t fs)
++{
++	current_thread_info()->addr_limit = fs;
++}
++#define segment_eq(a, b)	((a) == (b))
++
++#define __access_ok(addr, size) \
++	(segment_eq(get_fs(), KERNEL_DS) || \
++	 ((addr) <= TASK_SIZE && (size) <= TASK_SIZE - (addr)))
++#define user_addr_max		get_fs
+ 
+ unsigned long raw_copy_from_user(void *to, const void __user *from,
+ 				 unsigned long n);
+@@ -103,6 +127,10 @@ do {									\
+ 		goto err_label;						\
+ } while (0)
+ 
++extern long strncpy_from_user(char *dst, const char __user *src, long count);
++extern long strnlen_user(const char __user *src, long n);
++#define __HAVE_ARCH_STRNCPY_FROM_USER
++#define __HAVE_ARCH_STRNLEN_USER
+ #include <asm-generic/uaccess.h>
+ 
+ #endif /* _ASM_WASM_UACCESS_H */
+diff --git a/arch/wasm/include/asm/unistd.h b/arch/wasm/include/asm/unistd.h
+--- a/arch/wasm/include/asm/unistd.h
++++ b/arch/wasm/include/asm/unistd.h
+@@ -2,9 +2,7 @@
+ #ifndef _ASM_WASM_UNISTD_H
+ #define _ASM_WASM_UNISTD_H
+ 
+-/* Same set of wants as arm64 (no compat): user mode sees the arm64 syscall ABI. */
+ #define __ARCH_WANT_SYS_CLONE
+-#define __ARCH_WANT_NEW_STAT
+ 
+ #include <uapi/asm/unistd.h>
+ 
+diff --git a/arch/wasm/include/asm/wasi.h b/arch/wasm/include/asm/wasi.h
+--- a/arch/wasm/include/asm/wasi.h
++++ b/arch/wasm/include/asm/wasi.h
+@@ -102,15 +102,15 @@ struct wasi_filestat {
+ 	u64 ctim;
+ };
+ 
+-static_assert(sizeof(struct wasi_iovec) == 8);
+-static_assert(sizeof(struct wasi_subscription) == 48);
+-static_assert(offsetof(struct wasi_subscription, u.clock.timeout) == 24);
+-static_assert(offsetof(struct wasi_subscription, u.clock.flags) == 40);
+-static_assert(sizeof(struct wasi_event) == 32);
+-static_assert(offsetof(struct wasi_event, fd_readwrite.flags) == 24);
+-static_assert(sizeof(struct wasi_prestat) == 8);
+-static_assert(sizeof(struct wasi_filestat) == 64);
+-static_assert(offsetof(struct wasi_filestat, size) == 32);
++_Static_assert(sizeof(struct wasi_iovec) == 8);
++_Static_assert(sizeof(struct wasi_subscription) == 48);
++_Static_assert(offsetof(struct wasi_subscription, u.clock.timeout) == 24);
++_Static_assert(offsetof(struct wasi_subscription, u.clock.flags) == 40);
++_Static_assert(sizeof(struct wasi_event) == 32);
++_Static_assert(offsetof(struct wasi_event, fd_readwrite.flags) == 24);
++_Static_assert(sizeof(struct wasi_prestat) == 8);
++_Static_assert(sizeof(struct wasi_filestat) == 64);
++_Static_assert(offsetof(struct wasi_filestat, size) == 32);
+ 
+ int wasi_args_sizes_get(u32 argc, u32 argv_buf_size) __wasi_import(args_sizes_get);
+ int wasi_args_get(u32 argv, u32 argv_buf) __wasi_import(args_get);
+diff --git a/arch/wasm/include/uapi/asm/Kbuild b/arch/wasm/include/uapi/asm/Kbuild
+--- a/arch/wasm/include/uapi/asm/Kbuild
++++ b/arch/wasm/include/uapi/asm/Kbuild
+@@ -1,2 +1,22 @@
+-# SPDX-License-Identifier: GPL-2.0-only
+-syscall-y += unistd_64.h
++# SPDX-License-Identifier: GPL-2.0
++# UAPI Header export list
++include include/uapi/asm-generic/Kbuild.asm
++
++generic-y += errno.h
++generic-y += bpf_perf_event.h
++generic-y += ioctl.h
++generic-y += ioctls.h
++generic-y += ipcbuf.h
++generic-y += msgbuf.h
++generic-y += poll.h
++generic-y += resource.h
++generic-y += sembuf.h
++generic-y += shmbuf.h
++generic-y += siginfo.h
++generic-y += socket.h
++generic-y += sockios.h
++generic-y += stat.h
++generic-y += swab.h
++generic-y += termbits.h
++generic-y += termios.h
++generic-y += types.h
+diff --git a/arch/wasm/include/uapi/asm/unistd.h b/arch/wasm/include/uapi/asm/unistd.h
+--- a/arch/wasm/include/uapi/asm/unistd.h
++++ b/arch/wasm/include/uapi/asm/unistd.h
+@@ -1,23 +1,5 @@
+ /* SPDX-License-Identifier: GPL-2.0 WITH Linux-syscall-note */
+-/*
+- * Copyright (C) 2018 David Abdurachmanov <david.abdurachmanov@gmail.com>
+- *
+- * This program is free software; you can redistribute it and/or modify
+- * it under the terms of the GNU General Public License version 2 as
+- * published by the Free Software Foundation.
+- *
+- * This program is distributed in the hope that it will be useful,
+- * but WITHOUT ANY WARRANTY; without even the implied warranty of
+- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+- * GNU General Public License for more details.
+- *
+- * You should have received a copy of the GNU General Public License
+- * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+- */
+-#include <asm/bitsperlong.h>
++/* arm64-compatible syscall numbers (generic unistd, arm64 additions). */
++#define __ARCH_WANT_RENAMEAT
+ 
+-#if __BITS_PER_LONG == 64
+-#include <asm/unistd_64.h>
+-#else
+-#include <asm/unistd_32.h>
+-#endif
++#include <asm-generic/unistd.h>
+diff --git a/arch/wasm/kernel/Makefile b/arch/wasm/kernel/Makefile
+--- a/arch/wasm/kernel/Makefile
++++ b/arch/wasm/kernel/Makefile
+@@ -4,7 +4,6 @@ extra-y += vmlinux.lds
+ 
+ obj-y += cpu.o
+ obj-y += entry.o
+-obj-y += head.o
+ obj-y += irq.o
+ obj-y += irqflags.o
+ obj-$(CONFIG_KW_PARK) += park.o
+diff --git a/arch/wasm/kernel/Makefile.syscalls b/arch/wasm/kernel/Makefile.syscalls
+deleted file mode 100644
+--- a/arch/wasm/kernel/Makefile.syscalls
++++ /dev/null
+@@ -1,6 +0,0 @@
+-# SPDX-License-Identifier: GPL-2.0
+-
+-# unkernel presents the arm64 Linux syscall ABI to user mode
+-# (arch/arm64/kernel/Makefile.syscalls; arm64's syscall_64.tbl is
+-# scripts/syscall.tbl).
+-syscall_abis_64 += renameat rlimit memfd_secret
+diff --git a/arch/wasm/kernel/irq.c b/arch/wasm/kernel/irq.c
+--- a/arch/wasm/kernel/irq.c
++++ b/arch/wasm/kernel/irq.c
+@@ -156,17 +156,24 @@ static u32 wasm_pending_irqs(void)
+ 	return pending;
+ }
+ 
+-/* Caller did irqentry_enter*(): we are "in the interrupt" with irqs off. */
++/*
++ * Caller did irqentry_enter*(): we are "in the interrupt" with irqs off.
++ * 4.19's irqentry_enter() already called irq_enter(), so only enter the
++ * hardirq context here when the caller did not (the user mode path, whose
++ * irqentry_enter_from_user_mode() is a no-op).
++ */
+ void wasm_poll_irqs(struct pt_regs *regs)
+ {
+ 	struct pt_regs *old_regs;
+ 	u32 pending = wasm_pending_irqs();
++	bool nested = in_irq();
+ 	int irq;
+ 
+ 	if (!pending)
+ 		return;
+ 
+-	irq_enter_rcu();
++	if (!nested)
++		irq_enter_rcu();
+ 	old_regs = set_irq_regs(regs);
+ #ifdef CONFIG_SMP
+ 	if (pending & KW_IPI_MASK)
+@@ -181,7 +188,8 @@ void wasm_poll_irqs(struct pt_regs *regs)
+ 		if (pending & 1)
+ 			generic_handle_irq(irq);
+ 	set_irq_regs(old_regs);
+-	irq_exit_rcu();
++	if (!nested)
++		irq_exit_rcu();
+ }
+ 
+ /* Let the host event loop breathe at least this often while the guest is busy. */
+diff --git a/arch/wasm/kernel/process.c b/arch/wasm/kernel/process.c
+--- a/arch/wasm/kernel/process.c
++++ b/arch/wasm/kernel/process.c
+@@ -209,7 +209,7 @@ __switch_to(struct task_struct *prev, struct task_struct *next)
+ #endif
+ 
+ 	return wasm_arch_switch(prev, next, is_new,
+-				READ_ONCE(prev->__state) == TASK_DEAD);
++				READ_ONCE(prev->state) == TASK_DEAD);
+ }
+ 
+ #ifdef CONFIG_SMP
+@@ -415,30 +415,43 @@ void flush_thread(void)
+ {
+ }
+ 
+-int copy_thread(struct task_struct *p, const struct kernel_clone_args *args)
++
++void release_thread(struct task_struct *dead_task)
++{
++}
++
++unsigned long get_wchan(struct task_struct *p)
++{
++	return 0;
++}
++
++int copy_thread(unsigned long clone_flags, unsigned long stack_start,
++		unsigned long stk_sz, struct task_struct *p)
+ {
+ 	struct pt_regs *childregs = task_pt_regs(p);
++	unsigned long tls = current_pt_regs()->user.tpidr_el0;
+ 
+ 	task_thread_info(p)->flags |= _TIF_NEVER_RUN;
+ 
+-	if (unlikely(args->fn)) {
+-		/* Kernel thread (or user worker). */
++	if (unlikely(p->flags & PF_KTHREAD)) {
++		/* Kernel thread: stack_start is fn, stk_sz is its arg. */
+ 		memset(childregs, 0, sizeof(*childregs));
+-		p->thread.fn = args->fn;
+-		p->thread.fn_arg = args->fn_arg;
++		p->thread.fn = (int (*)(void *))stack_start;
++		p->thread.fn_arg = (void *)stk_sz;
+ 	} else {
+ 		*childregs = *current_pt_regs();
+ 		childregs->user.x[0] = 0; /* child returns 0 */
+-		if (args->stack)
+-			childregs->user.sp = args->stack;
+-		/* Otherwise the child keeps the parent's TPIDR_EL0, as on arm64. */
+-		if (args->flags & CLONE_SETTLS)
+-			childregs->user.tpidr_el0 = args->tls;
++		if (stack_start)
++			childregs->user.sp = stack_start;
++		/* tls was passed as the 4th clone argument (x3). */
++		if (clone_flags & CLONE_SETTLS)
++			tls = childregs->user.x[3];
+ 		p->thread.fn = NULL;
+ 		p->thread.fn_arg = NULL;
+ 	}
+ 	childregs->kernel = 0;
+ 	childregs->cause = PT_CAUSE_NONE;
++	childregs->user.tpidr_el0 = tls;
+ 	p->thread.park_fn = NULL;
+ 	p->thread.park_arg = NULL;
+ 	p->thread.park_state = KW_PARK_NONE;
+@@ -447,13 +460,8 @@ int copy_thread(struct task_struct *p, const struct kernel_clone_args *args)
+ 	p->thread.movable = 0;
+ 	p->thread.move_to = 0;
+ 	clear_ti_thread_flag(task_thread_info(p), TIF_KW_MOVE);
+-	/*
+-	 * Not the parent's hold (fork copies migration_disabled and, for a
+-	 * migration-disabled parent, cpus_ptr): the child may start on any
+-	 * CPU its affinity allows, and is held where it first runs.
+-	 */
+ 	p->migration_disabled = 0;
+-	p->cpus_ptr = &p->cpus_mask;
++	cpumask_copy(&p->cpus_mask, &current->cpus_mask);
+ #endif
+ 
+ 	return 0;
+@@ -477,13 +485,6 @@ int copy_thread(struct task_struct *p, const struct kernel_clone_args *args)
+ 
+ void arch_setup_new_exec(void)
+ {
+-	struct mm_struct *mm = current->mm;
+-	unsigned long gap;
+-
+-	if ((current->flags & PF_RANDOMIZE) || !mm_flags_test(MMF_TOPDOWN, mm))
+-		return;
+-	gap = STACK_TOP - mm->mmap_base;
+-	mm->mmap_base -= (KW_DTLB_SPAN / 2 - gap) & (KW_DTLB_SPAN - 1);
+ }
+ 
+ /*
+@@ -512,8 +513,7 @@ void show_regs(struct pt_regs *regs)
+ 			i + 2, regs->user.x[i + 2]);
+ }
+ 
+-void show_stack(struct task_struct *task, unsigned long *stack,
+-		const char *loglvl)
++void show_stack(struct task_struct *task, unsigned long *stack)
+ {
+ 	char *stack_trace;
+ 
+@@ -523,7 +523,7 @@ void show_stack(struct task_struct *task, unsigned long *stack,
+ 	stack_trace = kmalloc(WASM_STACKTRACE_MAX_SIZE, GFP_ATOMIC);
+ 	if (stack_trace) {
+ 		wasm_dump_stacktrace(stack_trace, WASM_STACKTRACE_MAX_SIZE);
+-		printk("%sCall trace (host):\n%s\n", loglvl, stack_trace);
++		printk(KERN_DEFAULT "Call trace (host):\n%s\n", stack_trace);
+ 	}
+ 	kfree(stack_trace);
+ }
+diff --git a/arch/wasm/kernel/prof.c b/arch/wasm/kernel/prof.c
+--- a/arch/wasm/kernel/prof.c
++++ b/arch/wasm/kernel/prof.c
+@@ -115,7 +115,7 @@ early_initcall(kw_prof_init);
+ /* The path the task sees (an overlay's, not its lower layer's), its tail if long. */
+ static void kw_prof_name(struct file *f, char *out)
+ {
+-	char *p = d_path(file_user_path(f), kw_prof_path_buf, sizeof(kw_prof_path_buf));
++	char *p = d_path(&f->f_path, kw_prof_path_buf, sizeof(kw_prof_path_buf));
+ 	size_t n;
+ 
+ 	if (IS_ERR(p)) {
+@@ -174,7 +174,9 @@ static void kw_prof_where(struct kw_prof_sample *s, u64 addr)
+ 	s->off = 0;
+ 	if (!mm || !mmap_read_trylock(mm))
+ 		return;
+-	vma = vma_lookup(mm, addr);
++	vma = find_vma(mm, addr);
++	if (vma && vma->vm_start > addr)
++		vma = NULL;
+ 	if (vma && vma->vm_file) {
+ 		s->file = kw_prof_file_id(vma->vm_file);
+ 		if (s->file != KW_PROF_FILE_FULL)
+diff --git a/arch/wasm/kernel/ptrace.c b/arch/wasm/kernel/ptrace.c
+--- a/arch/wasm/kernel/ptrace.c
++++ b/arch/wasm/kernel/ptrace.c
+@@ -1,16 +1,5 @@
+ // SPDX-License-Identifier: GPL-2.0-only
+-/*
+- * ptrace and core dump register sets in arm64's layouts (based on
+- * arch/arm64/kernel/ptrace.c): NT_PRSTATUS (struct user_pt_regs),
+- * NT_PRFPREG (struct user_fpsimd_state), NT_ARM_TLS and
+- * NT_ARM_SYSTEM_CALL. They read and write the task's struct kw_regs in
+- * pt_regs, which holds its whole user context whenever it is stopped.
+- * There is no SVE, SME, PAC, MTE, GCS, POE or FPMR state, and no hardware
+- * breakpoints or watchpoints (NT_ARM_HW_BREAK, NT_ARM_HW_WATCH).
+- *
+- * Single-step is the kernel's: while TIF_SINGLESTEP is set, user mode runs
+- * one instruction per kw_run() (traps.c).
+- */
++/* arm64 ptrace/core-dump regsets for 3.18 (old user_regset callback API). */
+ 
+ #include <linux/elf.h>
+ #include <linux/ptrace.h>
+@@ -18,46 +7,39 @@
+ #include <linux/sched/task_stack.h>
+ #include <asm/syscall.h>
+ 
++#ifndef NT_ARM_SYSTEM_CALL
++#define NT_ARM_SYSTEM_CALL	0x402
++#endif
++
+ #define PSR_NZCV	(PSR_N_BIT | PSR_Z_BIT | PSR_C_BIT | PSR_V_BIT)
+ 
+ static int gpr_get(struct task_struct *target,
+-		   const struct user_regset *regset, struct membuf to)
++		   const struct user_regset *regset,
++		   unsigned int pos, unsigned int count,
++		   void *kbuf, void __user *ubuf)
+ {
+ 	struct pt_regs *regs = task_pt_regs(target);
++	struct user_pt_regs uregs = { };
+ 
+-	/* x0..x30, sp and pc are laid out as in struct user_pt_regs. */
+-	membuf_write(&to, regs->user.x, sizeof(regs->user.x));
+-	membuf_store(&to, (u64)regs->user.sp);
+-	membuf_store(&to, (u64)regs->user.pc);
+-	return membuf_store(&to, (u64)regs->user.nzcv);
++	memcpy(uregs.regs, regs->user.x, sizeof(uregs.regs));
++	uregs.sp = regs->user.sp;
++	uregs.pc = regs->user.pc;
++	uregs.pstate = regs->user.nzcv;
++	return user_regset_copyout(&pos, &count, &kbuf, &ubuf, &uregs, 0, -1);
+ }
+ 
+-/*
+- * As arm64: a tracer that changes x0 at a syscall-entry or seccomp stop
+- * changes the first argument the syscall runs with (the wrappers and
+- * syscall_get_arguments() read orig_x0); at a syscall-exit stop x0 is the
+- * result, and outside a syscall orig_x0 is only for restarting.
+- */
+ static void update_syscall_orig_x0_after_ptrace(struct task_struct *target)
+ {
+ 	struct pt_regs *regs = task_pt_regs(target);
+-	struct kernel_siginfo *info = target->last_siginfo;
+-
+-	if (syscall_get_nr(target, regs) == NO_SYSCALL)
+-		return;
+-	/* No siginfo outside exit-stops, e.g. at a non-seized group-stop. */
+-	if (!info)
+-		return;
+-	if ((info->si_code & ~0x80) == SIGTRAP &&
+-	    target->ptrace_message == PTRACE_EVENTMSG_SYSCALL_EXIT)
+-		return;
+-	regs->orig_x0 = regs->user.x[0];
++
++	if (syscall_get_nr(target, regs) != NO_SYSCALL)
++		regs->orig_x0 = regs->user.x[0];
+ }
+ 
+ static int gpr_set(struct task_struct *target,
+-		   const struct user_regset *regset, unsigned int pos,
+-		   unsigned int count, const void *kbuf,
+-		   const void __user *ubuf)
++		   const struct user_regset *regset,
++		   unsigned int pos, unsigned int count,
++		   const void *kbuf, const void __user *ubuf)
+ {
+ 	struct pt_regs *regs = task_pt_regs(target);
+ 	struct user_pt_regs newregs;
+@@ -72,12 +54,6 @@ static int gpr_set(struct task_struct *target,
+ 	if (ret)
+ 		return ret;
+ 
+-	/*
+-	 * As arm64's valid_native_regs(): EL0t, AArch64, D, A, I and F
+-	 * clear, or -EINVAL. Of the rest only NZCV exists here (kwemu keeps
+-	 * no SSBS, BTYPE, DIT, TCO, PAN or UAO), so the other bits read back
+-	 * as zero.
+-	 */
+ 	if (newregs.pstate & (PSR_MODE_MASK | PSR_MODE32_BIT | PSR_D_BIT |
+ 			      PSR_A_BIT | PSR_I_BIT | PSR_F_BIT))
+ 		return -EINVAL;
+@@ -86,26 +62,28 @@ static int gpr_set(struct task_struct *target,
+ 	regs->user.sp = newregs.sp;
+ 	regs->user.pc = newregs.pc;
+ 	regs->user.nzcv = newregs.pstate & PSR_NZCV;
+-
+ 	update_syscall_orig_x0_after_ptrace(target);
+ 	return 0;
+ }
+ 
+ static int fpr_get(struct task_struct *target,
+-		   const struct user_regset *regset, struct membuf to)
++		   const struct user_regset *regset,
++		   unsigned int pos, unsigned int count,
++		   void *kbuf, void __user *ubuf)
+ {
+ 	struct pt_regs *regs = task_pt_regs(target);
++	struct user_fpsimd_state st = { };
+ 
+-	membuf_write(&to, regs->user.v, sizeof(regs->user.v));
+-	membuf_store(&to, regs->user.fpsr);
+-	membuf_store(&to, regs->user.fpcr);
+-	return membuf_zero(&to, 2 * sizeof(u32));
++	memcpy(st.vregs, regs->user.v, sizeof(st.vregs));
++	st.fpsr = regs->user.fpsr;
++	st.fpcr = regs->user.fpcr;
++	return user_regset_copyout(&pos, &count, &kbuf, &ubuf, &st, 0, -1);
+ }
+ 
+ static int fpr_set(struct task_struct *target,
+-		   const struct user_regset *regset, unsigned int pos,
+-		   unsigned int count, const void *kbuf,
+-		   const void __user *ubuf)
++		   const struct user_regset *regset,
++		   unsigned int pos, unsigned int count,
++		   const void *kbuf, const void __user *ubuf)
+ {
+ 	struct pt_regs *regs = task_pt_regs(target);
+ 	struct user_fpsimd_state newstate = { };
+@@ -114,56 +92,48 @@ static int fpr_set(struct task_struct *target,
+ 	memcpy(newstate.vregs, regs->user.v, sizeof(newstate.vregs));
+ 	newstate.fpsr = regs->user.fpsr;
+ 	newstate.fpcr = regs->user.fpcr;
+-
+-	ret = user_regset_copyin(&pos, &count, &kbuf, &ubuf, &newstate, 0,
+-				 sizeof(newstate));
++	ret = user_regset_copyin(&pos, &count, &kbuf, &ubuf, &newstate, 0, -1);
+ 	if (ret)
+ 		return ret;
+-
+ 	memcpy(regs->user.v, newstate.vregs, sizeof(newstate.vregs));
+-	/* The bits kwemu keeps, as MSR FPSR and MSR FPCR would leave them. */
+ 	regs->user.fpsr = newstate.fpsr & KW_FPSR_MASK;
+ 	regs->user.fpcr = newstate.fpcr & KW_FPCR_MASK;
+ 	return 0;
+ }
+ 
+-/* TPIDR_EL0, and TPIDR2_EL0 as arm64 without SME has it: 0, writes ignored. */
+ static int tls_get(struct task_struct *target,
+-		   const struct user_regset *regset, struct membuf to)
++		   const struct user_regset *regset,
++		   unsigned int pos, unsigned int count,
++		   void *kbuf, void __user *ubuf)
+ {
+-	membuf_store(&to, (u64)task_pt_regs(target)->user.tpidr_el0);
+-	return membuf_zero(&to, sizeof(u64));
++	u64 tls[2] = { task_pt_regs(target)->user.tpidr_el0, 0 };
++
++	return user_regset_copyout(&pos, &count, &kbuf, &ubuf, tls, 0, -1);
+ }
+ 
+ static int tls_set(struct task_struct *target,
+-		   const struct user_regset *regset, unsigned int pos,
+-		   unsigned int count, const void *kbuf,
+-		   const void __user *ubuf)
++		   const struct user_regset *regset,
++		   unsigned int pos, unsigned int count,
++		   const void *kbuf, const void __user *ubuf)
+ {
+ 	u64 tls[2] = { task_pt_regs(target)->user.tpidr_el0, 0 };
+ 	int ret;
+ 
+-	ret = user_regset_copyin(&pos, &count, &kbuf, &ubuf, tls, 0,
+-				 sizeof(tls));
++	ret = user_regset_copyin(&pos, &count, &kbuf, &ubuf, tls, 0, -1);
+ 	if (ret)
+ 		return ret;
+-
+ 	task_pt_regs(target)->user.tpidr_el0 = tls[0];
+ 	return 0;
+ }
+ 
+-/*
+- * The number of the syscall in progress, NO_SYSCALL outside one. Setting it
+- * at a syscall-entry stop runs another syscall (-1 skips it, and x0 is the
+- * result); x8 in NT_PRSTATUS does not change it, as on arm64.
+- */
+ static int system_call_get(struct task_struct *target,
+ 			   const struct user_regset *regset,
+-			   struct membuf to)
++			   unsigned int pos, unsigned int count,
++			   void *kbuf, void __user *ubuf)
+ {
+ 	int nr = syscall_get_nr(target, task_pt_regs(target));
+ 
+-	return membuf_store(&to, nr);
++	return user_regset_copyout(&pos, &count, &kbuf, &ubuf, &nr, 0, -1);
+ }
+ 
+ static int system_call_set(struct task_struct *target,
+@@ -178,7 +148,6 @@ static int system_call_set(struct task_struct *target,
+ 	ret = user_regset_copyin(&pos, &count, &kbuf, &ubuf, &nr, 0, -1);
+ 	if (ret)
+ 		return ret;
+-
+ 	regs->syscallno = nr;
+ 	update_syscall_orig_x0_after_ptrace(target);
+ 	return 0;
+@@ -193,36 +162,35 @@ enum aarch64_regset {
+ 
+ static const struct user_regset aarch64_regsets[] = {
+ 	[REGSET_GPR] = {
+-		USER_REGSET_NOTE_TYPE(PRSTATUS),
++		.core_note_type = NT_PRSTATUS,
+ 		.n = sizeof(struct user_pt_regs) / sizeof(u64),
+ 		.size = sizeof(u64),
+ 		.align = sizeof(u64),
+-		.regset_get = gpr_get,
++		.get = gpr_get,
+ 		.set = gpr_set,
+ 	},
+ 	[REGSET_FPR] = {
+-		USER_REGSET_NOTE_TYPE(PRFPREG),
+-		/* 32-bit units: FPSR and FPCR are 32 bits wide. */
++		.core_note_type = NT_PRFPREG,
+ 		.n = sizeof(struct user_fpsimd_state) / sizeof(u32),
+ 		.size = sizeof(u32),
+ 		.align = sizeof(u32),
+-		.regset_get = fpr_get,
++		.get = fpr_get,
+ 		.set = fpr_set,
+ 	},
+ 	[REGSET_TLS] = {
+-		USER_REGSET_NOTE_TYPE(ARM_TLS),
++		.core_note_type = NT_ARM_TLS,
+ 		.n = 2,
+ 		.size = sizeof(u64),
+ 		.align = sizeof(u64),
+-		.regset_get = tls_get,
++		.get = tls_get,
+ 		.set = tls_set,
+ 	},
+ 	[REGSET_SYSTEM_CALL] = {
+-		USER_REGSET_NOTE_TYPE(ARM_SYSTEM_CALL),
++		.core_note_type = NT_ARM_SYSTEM_CALL,
+ 		.n = 1,
+ 		.size = sizeof(int),
+ 		.align = sizeof(int),
+-		.regset_get = system_call_get,
++		.get = system_call_get,
+ 		.set = system_call_set,
+ 	},
+ };
+@@ -242,14 +210,11 @@ const struct user_regset_view *task_user_regset_view(struct task_struct *task)
+ void user_enable_single_step(struct task_struct *task)
+ {
+ 	set_tsk_thread_flag(task, TIF_SINGLESTEP);
+-	/* A stepped SVC stops at the syscall's exit (syscall_exit_work()). */
+-	set_task_syscall_work(task, SYSCALL_EXIT_TRAP);
+ }
+ 
+ void user_disable_single_step(struct task_struct *task)
+ {
+ 	clear_tsk_thread_flag(task, TIF_SINGLESTEP);
+-	clear_task_syscall_work(task, SYSCALL_EXIT_TRAP);
+ }
+ 
+ void ptrace_disable(struct task_struct *child)
+diff --git a/arch/wasm/kernel/reboot.c b/arch/wasm/kernel/reboot.c
+--- a/arch/wasm/kernel/reboot.c
++++ b/arch/wasm/kernel/reboot.c
+@@ -3,12 +3,16 @@
+ #include <linux/reboot.h>
+ #include <linux/irqflags.h>
+ #include <linux/printk.h>
++#include <linux/pm.h>
++#include <linux/export.h>
+ #include <asm/wasm.h>
+ 
++void (*pm_power_off)(void);
++EXPORT_SYMBOL_GPL(pm_power_off);
++
+ void machine_restart(char *cmd)
+ {
+ 	local_irq_disable();
+-	do_kernel_restart(cmd);
+ 	wasm_halt(2);
+ 	for (;;)
+ 		;
+@@ -25,22 +29,9 @@ void machine_halt(void)
+ void machine_power_off(void)
+ {
+ 	local_irq_disable();
+-	do_kernel_power_off();
++	if (pm_power_off)
++		pm_power_off();
+ 	wasm_halt(0);
+ 	for (;;)
+ 		;
+ }
+-
+-static int wasm_power_off(struct sys_off_data *data)
+-{
+-	wasm_halt(0);
+-	return NOTIFY_DONE;
+-}
+-
+-static int __init wasm_power_off_init(void)
+-{
+-	register_sys_off_handler(SYS_OFF_MODE_POWER_OFF, SYS_OFF_PRIO_DEFAULT,
+-				 wasm_power_off, NULL);
+-	return 0;
+-}
+-device_initcall(wasm_power_off_init);
+diff --git a/arch/wasm/kernel/setup.c b/arch/wasm/kernel/setup.c
+--- a/arch/wasm/kernel/setup.c
++++ b/arch/wasm/kernel/setup.c
+@@ -2,6 +2,10 @@
+ 
+ #include <linux/init.h>
+ #include <linux/initrd.h>
++#include <linux/bootmem.h>
++#include <linux/memblock.h>
++#include <linux/mm.h>
++#include <linux/mmzone.h>
+ #include <linux/memblock.h>
+ #include <linux/module.h>
+ #include <linux/mm.h>
+@@ -32,7 +36,10 @@ void __init setup_arch(char **cmdline_p)
+ {
+ 	unsigned long kernel_end = PAGE_ALIGN(__pa(_end));
+ 
+-	setup_initial_init_mm(_stext, _etext, _edata, _end);
++	init_mm.start_code = (unsigned long)_stext;
++	init_mm.end_code   = (unsigned long)_etext;
++	init_mm.end_data   = (unsigned long)_edata;
++	init_mm.brk	   = (unsigned long)_end;
+ 
+ 	wasm_setup_cmdline();
+ 	*cmdline_p = boot_command_line;
+diff --git a/arch/wasm/kernel/signal.c b/arch/wasm/kernel/signal.c
+--- a/arch/wasm/kernel/signal.c
++++ b/arch/wasm/kernel/signal.c
+@@ -19,7 +19,6 @@
+ #include <linux/signal.h>
+ #include <linux/uaccess.h>
+ #include <linux/syscalls.h>
+-#include <linux/resume_user_mode.h>
+ #include <linux/linkage.h>
+ #include <linux/entry-common.h>
+ #include <linux/rseq.h>
+@@ -157,7 +156,7 @@ SYSCALL_DEFINE0(rt_sigreturn)
+ 
+ 	frame = (struct rt_sigframe __user *)regs->user.sp;
+ 
+-	if (!access_ok(frame, sizeof(*frame)))
++	if (!access_ok(VERIFY_READ, frame, sizeof(*frame)))
+ 		goto badframe;
+ 
+ 	if (restore_sigframe(regs, frame))
+@@ -176,7 +175,7 @@ SYSCALL_DEFINE0(rt_sigreturn)
+ 		pr_info_ratelimited("%s[%d]: bad frame in %s: frame=%p pc=%llx sp=%llx\n",
+ 				    current->comm, task_pid_nr(current), __func__,
+ 				    frame, regs->user.pc, regs->user.sp);
+-	force_sig(SIGSEGV);
++	force_sig(SIGSEGV, current);
+ 	return 0;
+ }
+ 
+@@ -224,7 +223,7 @@ static int setup_rt_frame(struct ksignal *ksig, sigset_t *set,
+ 	next_frame = (struct frame_record __user *)sp;
+ 	sp = round_down(sp, 16) - sigframe_size();
+ 	frame = (struct rt_sigframe __user *)sp;
+-	if (!access_ok(frame, sp_top - sp))
++	if (!access_ok(VERIFY_WRITE, frame, sp_top - sp))
+ 		return -EFAULT;
+ 
+ 	err |= __put_user(0, &frame->uc.uc_flags);
+diff --git a/arch/wasm/kernel/sync.c b/arch/wasm/kernel/sync.c
+--- a/arch/wasm/kernel/sync.c
++++ b/arch/wasm/kernel/sync.c
+@@ -15,6 +15,7 @@
+ 
+ #include <linux/blkdev.h>
+ #include <linux/fs.h>
++#include <linux/writeback.h>
+ #include <linux/init.h>
+ #include <linux/interrupt.h>
+ #include <linux/syscalls.h>
+@@ -46,16 +47,50 @@ static void wasm_sync_tell_host(long (*fn)(void *))
+ #endif
+ }
+ 
++static void wasm_sync_inodes_one_sb(struct super_block *sb, void *arg)
++{
++	if (!(sb->s_flags & MS_RDONLY))
++		sync_inodes_sb(sb);
++}
++
++static void wasm_sync_fs_one_sb(struct super_block *sb, void *arg)
++{
++	if (!(sb->s_flags & MS_RDONLY) && sb->s_op->sync_fs)
++		sb->s_op->sync_fs(sb, *(int *)arg);
++}
++
++static void wasm_fdatawrite_one_bdev(struct block_device *bdev, void *arg)
++{
++	filemap_fdatawrite(bdev->bd_inode->i_mapping);
++}
++
++static void wasm_fdatawait_one_bdev(struct block_device *bdev, void *arg)
++{
++	filemap_fdatawait(bdev->bd_inode->i_mapping);
++}
++
+ static void wasm_sync_flush_sb(struct super_block *sb, void *unused)
+ {
+-	if (sb->s_bdev && !sb_rdonly(sb))
+-		blkdev_issue_flush(sb->s_bdev);
++	if (sb->s_bdev && !(sb->s_flags & MS_RDONLY))
++		blkdev_issue_flush(sb->s_bdev, GFP_KERNEL, NULL);
++}
++
++static void wasm_ksys_sync(void)
++{
++	int nowait = 0, wait = 1;
++
++	wakeup_flusher_threads(WB_REASON_SYNC);
++	iterate_supers(wasm_sync_inodes_one_sb, NULL);
++	iterate_supers(wasm_sync_fs_one_sb, &nowait);
++	iterate_supers(wasm_sync_fs_one_sb, &wait);
++	iterate_bdevs(wasm_fdatawrite_one_bdev, NULL);
++	iterate_bdevs(wasm_fdatawait_one_bdev, NULL);
+ }
+ 
+ static void wasm_sync_work_fn(struct work_struct *work)
+ {
+ 	wasm_sync_tell_host(wasm_sync_began);
+-	ksys_sync();
++	wasm_ksys_sync();
+ 	iterate_supers(wasm_sync_flush_sb, NULL);
+ 	wasm_sync_tell_host(wasm_sync_ended);
+ }
+@@ -64,7 +99,7 @@ static DECLARE_WORK(wasm_sync_work, wasm_sync_work_fn);
+ 
+ static irqreturn_t wasm_sync_irq(int irq, void *dev_id)
+ {
+-	queue_work(system_dfl_wq, &wasm_sync_work);
++	queue_work(system_wq, &wasm_sync_work);
+ 	return IRQ_HANDLED;
+ }
+ 
+diff --git a/arch/wasm/kernel/syscall_table.c b/arch/wasm/kernel/syscall_table.c
+--- a/arch/wasm/kernel/syscall_table.c
++++ b/arch/wasm/kernel/syscall_table.c
+@@ -1,24 +1,18 @@
+ // SPDX-License-Identifier: GPL-2.0-only
+-/* arm64 syscall table (generated from scripts/syscall.tbl, abis as arm64). */
++/* arm64 syscall table (generic unistd, as on arm64). */
+ 
+ #include <linux/linkage.h>
+ #include <linux/syscalls.h>
+-#include <asm-generic/syscalls.h>
+ #include <asm/syscall.h>
+ 
+-#define __SYSCALL_WITH_COMPAT(nr, native, compat) __SYSCALL(nr, native)
+-
+-/* arm64 rejects PER_LINUX32 (no AArch32 at EL0): sys.c. */
+-#define __wasm_sys_personality __wasm_sys_arm64_personality
+-
+ #undef __SYSCALL
+-#define __SYSCALL(nr, call)	asmlinkage long __wasm_##call(const struct pt_regs *);
+-#include <asm/syscall_table_64.h>
++#define __SYSCALL(nr, sym)	asmlinkage long __wasm_##sym(const struct pt_regs *);
++#include <asm/unistd.h>
+ 
+ #undef __SYSCALL
+-#define __SYSCALL(nr, call)	[nr] = __wasm_##call,
++#define __SYSCALL(nr, sym)	[nr] = __wasm_##sym,
+ 
+-void * const sys_call_table[__NR_syscalls] = {
++const syscall_fn_t sys_call_table[__NR_syscalls] = {
+ 	[0 ... __NR_syscalls - 1] = __wasm_sys_ni_syscall,
+-#include <asm/syscall_table_64.h>
++#include <asm/unistd.h>
+ };
+diff --git a/arch/wasm/kernel/traps.c b/arch/wasm/kernel/traps.c
+--- a/arch/wasm/kernel/traps.c
++++ b/arch/wasm/kernel/traps.c
+@@ -7,6 +7,10 @@
+ 
+ #include <linux/entry-common.h>
+ #include <linux/irq-entry-common.h>
++#include <linux/hardirq.h>
++#include <linux/tracehook.h>
++#include <linux/audit.h>
++#include <linux/sched/signal.h>
+ #include <linux/kw_park.h>
+ #include <linux/nospec.h>
+ #include <linux/ptrace.h>
+@@ -45,6 +49,102 @@ asmlinkage long __wasm_sys_ni_syscall(const struct pt_regs *__unused)
+ 	return sys_ni_syscall();
+ }
+ 
++void arch_do_signal_or_restart(struct pt_regs *regs);
++
++/*
++ * 4.19 entry helpers (4.19 has no kernel/entry/common.c or the
++ * include/linux/{entry,irq-entry}-common.h headers).
++ */
++enum kw_syscall_dir { KW_SYSCALL_ENTER = 0, KW_SYSCALL_EXIT };
++
++static void kw_tracehook_report_syscall(struct pt_regs *regs, int dir)
++{
++	unsigned long saved = regs->user.x[7];
++
++	regs->user.x[7] = dir;
++	if (dir == KW_SYSCALL_EXIT)
++		tracehook_report_syscall_exit(regs, 0);
++	else if (tracehook_report_syscall_entry(regs))
++		regs->syscallno = ~0UL;
++	regs->user.x[7] = saved;
++}
++
++long syscall_enter_from_user_mode(struct pt_regs *regs, long syscall)
++{
++	local_irq_enable();
++	if (test_thread_flag(TIF_SYSCALL_TRACE))
++		kw_tracehook_report_syscall(regs, KW_SYSCALL_ENTER);
++	audit_syscall_entry(regs->syscallno, regs->orig_x0, regs->user.x[1],
++			    regs->user.x[2], regs->user.x[3]);
++	return regs->syscallno;
++}
++
++void resume_user_mode_work(struct pt_regs *regs)
++{
++	unsigned long work;
++
++	for (;;) {
++		work = READ_ONCE(current_thread_info()->flags) & _TIF_WORK_MASK;
++		if (!work)
++			break;
++#ifdef CONFIG_SMP
++		if (work & _TIF_KW_MOVE) {
++			clear_thread_flag(TIF_KW_MOVE);
++			kw_exit_to_user_move();
++		} else
++#endif
++		if (work & _TIF_NEED_RESCHED) {
++			clear_thread_flag(TIF_NEED_RESCHED);
++#ifdef CONFIG_SMP
++			kw_exit_to_user_schedule();
++#else
++			schedule();
++#endif
++		} else if (work & _TIF_SIGPENDING) {
++			arch_do_signal_or_restart(regs);
++		} else if (work & _TIF_NOTIFY_RESUME) {
++			clear_thread_flag(TIF_NOTIFY_RESUME);
++			tracehook_notify_resume(regs);
++		} else {
++			break;
++		}
++	}
++}
++
++void exit_to_user_mode_prepare(struct pt_regs *regs)
++{
++	resume_user_mode_work(regs);
++}
++
++void syscall_exit_to_user_mode(struct pt_regs *regs)
++{
++	if (test_thread_flag(TIF_SYSCALL_TRACE))
++		kw_tracehook_report_syscall(regs, KW_SYSCALL_EXIT);
++	resume_user_mode_work(regs);
++}
++
++irqentry_state_t irqentry_enter(struct pt_regs *regs)
++{
++	irqentry_state_t state = { 0 };
++
++	irq_enter();
++	return state;
++}
++
++void irqentry_exit(struct pt_regs *regs, irqentry_state_t state)
++{
++	irq_exit();
++}
++
++void irqentry_enter_from_user_mode(struct pt_regs *regs)
++{
++}
++
++void irqentry_exit_to_user_mode(struct pt_regs *regs)
++{
++	resume_user_mode_work(regs);
++}
++
+ static void do_syscall(struct pt_regs *regs)
+ {
+ 	/* The low 32 bits, as arm64's el0_svc_common() takes an int. */
+@@ -92,7 +192,7 @@ static void do_user_trap(struct pt_regs *regs, int signo, int code,
+ 				    current->comm, task_pid_nr(current), signo,
+ 				    regs->user.pc, addr,
+ 				    (unsigned long long)wasm_kw_cpu->ev.insn);
+-	force_sig_fault(signo, code, (void __user *)addr);
++	force_sig_fault(signo, code, (void __user *)addr, current);
+ 	local_irq_disable();
+ 	irqentry_exit_to_user_mode(regs);
+ }
+diff --git a/arch/wasm/kernel/vmlinux.lds.S b/arch/wasm/kernel/vmlinux.lds.S
+--- a/arch/wasm/kernel/vmlinux.lds.S
++++ b/arch/wasm/kernel/vmlinux.lds.S
+@@ -7,6 +7,11 @@
+ #include <asm/cache.h>
+ #include <asm/page.h>
+ 
++#ifndef RW_DATA
++#define RW_DATA(cacheline, pagealigned, inittask) \
++	RW_DATA_SECTION(cacheline, pagealigned, inittask)
++#endif
++
+ /*
+  * 6.18's DATA_MAIN/BSS_MAIN only match .data.<sym>/.bss.<sym> with
+  * LTO/DCE; clang's wasm target emits per-symbol .data.<sym> sections even
+@@ -73,6 +78,7 @@ SECTIONS
+ 		TEXT_TEXT
+ 		SCHED_TEXT
+ 		LOCK_TEXT
++		CPUIDLE_TEXT
+ 		KPROBES_TEXT
+ 		ENTRY_TEXT
+ 		IRQENTRY_TEXT
+@@ -118,4 +124,4 @@ SECTIONS
+  * Due to the way linker scripts are implemented in wasm-ld, any symbol-alias
+  * assignments have to happen after the symbol has been placed into the output.
+  */
+-jiffies = jiffies_64;
++/* jiffies is aliased to jiffies_64 in kernel/time/timer.c (wasm-ld bug). */
+diff --git a/arch/wasm/kernel/wasi.c b/arch/wasm/kernel/wasi.c
+--- a/arch/wasm/kernel/wasi.c
++++ b/arch/wasm/kernel/wasi.c
+@@ -326,8 +326,9 @@ static int __init wasi_read_initrd(u32 fd)
+ 	if (!size)
+ 		return 0;
+ 
+-	base = memblock_phys_alloc_range(size, PAGE_SIZE, 0,
+-					 min_t(phys_addr_t, memory_end, SZ_4G));
++	base = memblock_alloc_range(size, PAGE_SIZE, 0,
++				    min_t(phys_addr_t, memory_end, SZ_4G),
++				    MEMBLOCK_NONE);
+ 	if (!base) {
+ 		pr_err("initrd: cannot allocate %llu MiB\n", size >> 20);
+ 		return -ENOMEM;
+@@ -337,7 +338,7 @@ static int __init wasi_read_initrd(u32 fd)
+ 		wasi_iov.buf_len = min_t(u64, size - done, SZ_1G);
+ 		if (wasi_fd_read(fd, wasi_ptr(&wasi_iov), 1,
+ 				 wasi_ptr(&wasi_nbytes)) || !wasi_nbytes) {
+-			memblock_phys_free(base, size);
++			memblock_free(base, size);
+ 			return -EIO;
+ 		}
+ 		done += wasi_nbytes;
+diff --git a/arch/wasm/lib/delay.c b/arch/wasm/lib/delay.c
+--- a/arch/wasm/lib/delay.c
++++ b/arch/wasm/lib/delay.c
+@@ -1,6 +1,7 @@
+ /* SPDX-License-Identifier: GPL-2.0-only */
+ 
+ #include <linux/delay.h>
++#include <asm/param.h>
+ #include <linux/export.h>
+ #include <asm/wasm.h>
+ 
+diff --git a/arch/wasm/lib/multi3.c b/arch/wasm/lib/multi3.c
+--- a/arch/wasm/lib/multi3.c
++++ b/arch/wasm/lib/multi3.c
+@@ -3,6 +3,8 @@
+ #include <linux/export.h>
+ #include <linux/types.h>
+ 
++typedef unsigned __int128 u128;
++
+ /* Wasm has no i128 but LLVM supports it as 2x i64, normally via compiler-rt. */
+ __visible u128 __multi3(u128 a, u128 b);
+ __visible u128 __multi3(u128 a, u128 b)
+diff --git a/arch/wasm/mm/fault.c b/arch/wasm/mm/fault.c
+--- a/arch/wasm/mm/fault.c
++++ b/arch/wasm/mm/fault.c
+@@ -9,6 +9,7 @@
+  */
+ 
+ #include <linux/mm.h>
++#include <linux/mmap_lock.h>
+ #include <linux/mman.h>
+ #include <linux/perf_event.h>
+ #include <linux/ratelimit.h>
+@@ -111,7 +112,7 @@ static vm_fault_t kw_handle_fault(struct pt_regs *regs, unsigned long addr,
+ 				  unsigned int access, bool user, int *code)
+ {
+ 	struct mm_struct *mm = current->mm;
+-	unsigned int flags = FAULT_FLAG_DEFAULT;
++	unsigned int flags = FAULT_FLAG_ALLOW_RETRY | FAULT_FLAG_KILLABLE;
+ 	struct vm_area_struct *vma;
+ 	vm_fault_t fault;
+ 
+@@ -126,8 +127,6 @@ static vm_fault_t kw_handle_fault(struct pt_regs *regs, unsigned long addr,
+ 	 */
+ 	if (user)
+ 		flags |= FAULT_FLAG_USER;
+-	else
+-		flags &= ~FAULT_FLAG_INTERRUPTIBLE;
+ 	if (access == KW_ACCESS_WRITE)
+ 		flags |= FAULT_FLAG_WRITE;
+ 	else if (access == KW_ACCESS_EXEC)
+@@ -136,9 +135,19 @@ static vm_fault_t kw_handle_fault(struct pt_regs *regs, unsigned long addr,
+ 	perf_sw_event(PERF_COUNT_SW_PAGE_FAULTS, 1, regs, addr);
+ 
+ retry:
+-	vma = lock_mm_and_find_vma(mm, addr, regs);
+-	if (unlikely(!vma))
++	mmap_read_lock(mm);
++	vma = find_vma(mm, addr);
++	if (unlikely(!vma)) {
++		mmap_read_unlock(mm);
+ 		return VM_FAULT_SIGSEGV;
++	}
++	if (unlikely(vma->vm_start > addr)) {
++		if (!(vma->vm_flags & VM_GROWSDOWN) ||
++		    expand_stack(vma, addr)) {
++			mmap_read_unlock(mm);
++			return VM_FAULT_SIGSEGV;
++		}
++	}
+ 
+ 	if (unlikely(access_error(access, vma))) {
+ 		mmap_read_unlock(mm);
+@@ -146,7 +155,7 @@ static vm_fault_t kw_handle_fault(struct pt_regs *regs, unsigned long addr,
+ 		return VM_FAULT_SIGSEGV;
+ 	}
+ 
+-	fault = handle_mm_fault(vma, addr, flags, regs);
++	fault = handle_mm_fault(vma, addr, flags);
+ 
+ 	/*
+ 	 * fault_signal_pending(), with @user for user_mode(regs): the uaccess
+@@ -156,11 +165,10 @@ static vm_fault_t kw_handle_fault(struct pt_regs *regs, unsigned long addr,
+ 	 */
+ 	if (unlikely((fault & VM_FAULT_RETRY) &&
+ 		     (fatal_signal_pending(current) ||
+-		      (user && signal_pending(current)))))
++		      (user && signal_pending(current))))) {
++		mmap_read_unlock(mm);
+ 		return user ? 0 : VM_FAULT_SIGSEGV;
+-
+-	if (fault & VM_FAULT_COMPLETED)
+-		return 0;
++	}
+ 
+ 	if (unlikely(fault & VM_FAULT_RETRY)) {
+ 		flags |= FAULT_FLAG_TRIED;
+@@ -206,7 +214,7 @@ void do_user_page_fault(struct pt_regs *regs, unsigned long addr,
+ 
+ 	if (addr >= TASK_SIZE) {
+ 		kw_show_segv(regs, "fault above TASK_SIZE", addr, access);
+-		force_sig_fault(SIGSEGV, SEGV_MAPERR, (void __user *)addr);
++		force_sig_fault(SIGSEGV, SEGV_MAPERR, (void __user *)addr, current);
+ 		return;
+ 	}
+ 
+@@ -218,10 +226,10 @@ void do_user_page_fault(struct pt_regs *regs, unsigned long addr,
+ 		pagefault_out_of_memory();
+ 	else if (fault & (VM_FAULT_SIGBUS | VM_FAULT_HWPOISON |
+ 			  VM_FAULT_HWPOISON_LARGE))
+-		force_sig_fault(SIGBUS, BUS_ADRERR, (void __user *)addr);
++		force_sig_fault(SIGBUS, BUS_ADRERR, (void __user *)addr, current);
+ 	else {
+ 		kw_show_segv(regs, "segfault", addr, access);
+-		force_sig_fault(SIGSEGV, code, (void __user *)addr);
++		force_sig_fault(SIGSEGV, code, (void __user *)addr, current);
+ 	}
+ }
+ 
+diff --git a/arch/wasm/mm/init.c b/arch/wasm/mm/init.c
+--- a/arch/wasm/mm/init.c
++++ b/arch/wasm/mm/init.c
+@@ -13,42 +13,31 @@ pgd_t swapper_pg_dir[PTRS_PER_PGD] __page_aligned_bss;
+ 
+ unsigned long empty_zero_page[PAGE_SIZE / sizeof(unsigned long)] __page_aligned_bss;
+ 
+-void __init arch_zone_limits_init(unsigned long *max_zone_pfns)
++int pfn_valid(unsigned long pfn)
+ {
+-	max_zone_pfns[ZONE_NORMAL] = memory_end >> PAGE_SHIFT;
++	phys_addr_t addr = (phys_addr_t)pfn << PAGE_SHIFT;
++
++	if ((addr >> PAGE_SHIFT) != pfn)
++		return 0;
++	return memblock_is_memory(addr);
+ }
++EXPORT_SYMBOL(pfn_valid);
+ 
+ void __init paging_init(void)
+ {
+-	unsigned long max_zone_pfns[MAX_NR_ZONES] = { 0 };
++	unsigned long zones_size[MAX_NR_ZONES] = { 0 };
+ 
+-	/* 6.18 still expects the arch's paging_init() to call free_area_init(). */
+-	arch_zone_limits_init(max_zone_pfns);
+-	free_area_init(max_zone_pfns);
++	zones_size[ZONE_NORMAL] = memory_end >> PAGE_SHIFT;
++	free_area_init(zones_size);
+ }
+ 
+ pgd_t *pgd_alloc(struct mm_struct *mm)
+ {
+-	return __pgd_alloc(mm, 0);
++	return (pgd_t *)__get_free_page(GFP_KERNEL | __GFP_ZERO);
++}
++
++void pgd_free(struct mm_struct *mm, pgd_t *pgd)
++{
++	free_page((unsigned long)pgd);
+ }
+ 
+-/* protection_map: same as riscv. */
+-static const pgprot_t protection_map[16] = {
+-	[VM_NONE]					= PAGE_NONE,
+-	[VM_READ]					= PAGE_READ,
+-	[VM_WRITE]					= PAGE_COPY,
+-	[VM_WRITE | VM_READ]				= PAGE_COPY,
+-	[VM_EXEC]					= PAGE_EXEC,
+-	[VM_EXEC | VM_READ]				= PAGE_READ_EXEC,
+-	[VM_EXEC | VM_WRITE]				= PAGE_COPY_EXEC,
+-	[VM_EXEC | VM_WRITE | VM_READ]			= PAGE_COPY_EXEC,
+-	[VM_SHARED]					= PAGE_NONE,
+-	[VM_SHARED | VM_READ]				= PAGE_READ,
+-	[VM_SHARED | VM_WRITE]				= PAGE_SHARED,
+-	[VM_SHARED | VM_WRITE | VM_READ]		= PAGE_SHARED,
+-	[VM_SHARED | VM_EXEC]				= PAGE_EXEC,
+-	[VM_SHARED | VM_EXEC | VM_READ]			= PAGE_READ_EXEC,
+-	[VM_SHARED | VM_EXEC | VM_WRITE]		= PAGE_SHARED_EXEC,
+-	[VM_SHARED | VM_EXEC | VM_WRITE | VM_READ]	= PAGE_SHARED_EXEC
+-};
+-DECLARE_VM_GET_PAGE_PROT
+diff --git a/arch/wasm/mm/sigpage.c b/arch/wasm/mm/sigpage.c
+--- a/arch/wasm/mm/sigpage.c
++++ b/arch/wasm/mm/sigpage.c
+@@ -10,6 +10,7 @@
+ #include <linux/err.h>
+ #include <linux/init.h>
+ #include <linux/mm.h>
++#include <linux/mmap_lock.h>
+ #include <linux/mman.h>
+ 
+ static struct page *sigpage;
+diff --git a/drivers/tty/hvc/hvc_wasm.c b/drivers/tty/hvc/hvc_wasm.c
+--- a/drivers/tty/hvc/hvc_wasm.c
++++ b/drivers/tty/hvc/hvc_wasm.c
+@@ -50,9 +50,9 @@ static u32 hvc_wasm_console_size(void)
+ }
+ 
+ /* Called under hp->lock (one reader at a time). */
+-static ssize_t hvc_wasm_read(u8 *buf, size_t count)
++static int hvc_wasm_read(char *buf, int count)
+ {
+-	ssize_t n = kfifo_out(&hvc_wasm_in, buf, count);
++	int n = kfifo_out(&hvc_wasm_in, (u8 *)buf, count);
+ 
+ 	if (READ_ONCE(hvc_wasm_in_full) &&
+ 	    kfifo_avail(&hvc_wasm_in) >= kfifo_size(&hvc_wasm_in) / 2) {
+@@ -67,9 +67,9 @@ static u32 hvc_wasm_console_size(void)
+ 	return wasm_driver_console_size();
+ }
+ 
+-static ssize_t hvc_wasm_read(u8 *buf, size_t count)
++static int hvc_wasm_read(char *buf, int count)
+ {
+-	return wasm_console_read(buf, count);
++	return (int)wasm_console_read((u8 *)buf, count);
+ }
+ #endif
+ 
+@@ -78,9 +78,9 @@ static struct winsize hvc_wasm_winsize(u32 size)
+ 	return (struct winsize){ .ws_row = size >> 16, .ws_col = size & 0xffff };
+ }
+ 
+-static ssize_t hvc_wasm_put_chars(uint32_t vtermno, const u8 *buf, size_t count)
++static int hvc_wasm_put_chars(uint32_t vtermno, const char *buf, int count)
+ {
+-	return wasm_console_write(buf, count);
++	return (int)wasm_console_write((const u8 *)buf, count);
+ }
+ 
+ /*
+@@ -89,7 +89,7 @@ static ssize_t hvc_wasm_put_chars(uint32_t vtermno, const u8 *buf, size_t count)
+  * WASM_IRQ_CONSOLE after a resize, so this runs promptly, and __hvc_resize()
+  * updates the tty (and sends SIGWINCH) from a work item.
+  */
+-static ssize_t hvc_wasm_get_chars(uint32_t vtermno, u8 *buf, size_t count)
++static int hvc_wasm_get_chars(uint32_t vtermno, char *buf, int count)
+ {
+ 	struct hvc_struct *hp = hvc_wasm_hp;
+ 	u32 size;
+diff --git a/include/asm-generic/uaccess.h b/include/asm-generic/uaccess.h
+--- a/include/asm-generic/uaccess.h
++++ b/include/asm-generic/uaccess.h
+@@ -172,6 +172,7 @@ __strncpy_from_user(char *dst, const char __user *src, long count)
+ }
+ #endif
+ 
++#ifndef __HAVE_ARCH_STRNCPY_FROM_USER
+ static inline long
+ strncpy_from_user(char *dst, const char __user *src, long count)
+ {
+@@ -179,6 +180,7 @@ strncpy_from_user(char *dst, const char __user *src, long count)
+ 		return -EFAULT;
+ 	return __strncpy_from_user(dst, src, count);
+ }
++#endif
+ 
+ /*
+  * Return the size of a string (including the ending 0)
+@@ -194,12 +196,14 @@ strncpy_from_user(char *dst, const char __user *src, long count)
+  * its returned count. Callers should check for a returned value
+  * greater than N as an indication the string is too long.
+  */
++#ifndef __HAVE_ARCH_STRNLEN_USER
+ static inline long strnlen_user(const char __user *src, long n)
+ {
+ 	if (!access_ok(VERIFY_READ, src, 1))
+ 		return 0;
+ 	return __strnlen_user(src, n);
+ }
++#endif
+ 
+ /*
+  * Zero Userspace
+diff --git a/include/asm-generic/vmlinux.lds.h b/include/asm-generic/vmlinux.lds.h
+--- a/include/asm-generic/vmlinux.lds.h
++++ b/include/asm-generic/vmlinux.lds.h
+@@ -364,7 +364,8 @@
+ 	}								\
+ 									\
+ 	/* Built-in firmware blobs */					\
+-	.builtin_fw : AT(ADDR(.builtin_fw) - LOAD_OFFSET) ALIGN(8) {	\
++	. = ALIGN(8);							\
++	.builtin_fw : AT(ADDR(.builtin_fw) - LOAD_OFFSET) {		\
+ 		__start_builtin_fw = .;					\
+ 		KEEP(*(.builtin_fw))					\
+ 		__end_builtin_fw = .;					\
+diff --git a/include/linux/entry-common.h b/include/linux/entry-common.h
+new file mode 100644
+--- /dev/null
++++ b/include/linux/entry-common.h
+@@ -0,0 +1,13 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++#ifndef __LINUX_ENTRYCOMMON_H
++#define __LINUX_ENTRYCOMMON_H
++#include <linux/irq-entry-common.h>
++#include <linux/ptrace.h>
++#include <linux/sched.h>
++#include <asm/entry-common.h>
++#include <asm/syscall.h>
++long syscall_enter_from_user_mode(struct pt_regs *regs, long syscall);
++void syscall_exit_to_user_mode(struct pt_regs *regs);
++void exit_to_user_mode_prepare(struct pt_regs *regs);
++void resume_user_mode_work(struct pt_regs *regs);
++#endif
+diff --git a/include/linux/irq-entry-common.h b/include/linux/irq-entry-common.h
+new file mode 100644
+--- /dev/null
++++ b/include/linux/irq-entry-common.h
+@@ -0,0 +1,15 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++#ifndef __LINUX_IRQENTRYCOMMON_H
++#define __LINUX_IRQENTRYCOMMON_H
++#include <linux/hardirq.h>
++#include <linux/sched.h>
++#include <asm/ptrace.h>
++#include <asm/entry-common.h>
++typedef struct irqentry_state { int dummy; } irqentry_state_t;
++irqentry_state_t irqentry_enter(struct pt_regs *regs);
++void irqentry_exit(struct pt_regs *regs, irqentry_state_t state);
++void irqentry_enter_from_user_mode(struct pt_regs *regs);
++void irqentry_exit_to_user_mode(struct pt_regs *regs);
++static inline void irq_enter_rcu(void) { irq_enter(); }
++static inline void irq_exit_rcu(void) { irq_exit(); }
++#endif
+diff --git a/include/linux/kernel.h b/include/linux/kernel.h
+--- a/include/linux/kernel.h
++++ b/include/linux/kernel.h
+@@ -202,7 +202,9 @@
+ 
+ 
+ #define _RET_IP_		(unsigned long)__builtin_return_address(0)
++#ifndef _THIS_IP_
+ #define _THIS_IP_  ({ __label__ __here; __here: (unsigned long)&&__here; })
++#endif
+ 
+ #ifdef CONFIG_LBDAF
+ # include <asm/div64.h>
+diff --git a/include/linux/kw_park.h b/include/linux/kw_park.h
+new file mode 100644
+--- /dev/null
++++ b/include/linux/kw_park.h
+@@ -0,0 +1,96 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/*
++ * Park points (CONFIG_KW_PARK).
++ *
++ * arch/wasm cannot save a sleeping task's stack: each kernel task runs on
++ * its own stack in the host engine, outside guest memory. To make the whole
++ * machine state live in memory (for a snapshot, or to move a task), it
++ * parks every task at a point where nothing on its stack is needed again,
++ * and later resumes it on a fresh stack. User tasks park at the user-mode
++ * boundary. A kernel thread parks at a kw_park_point() in its main loop,
++ * placed where it holds no locks and has nothing on its stack linked into
++ * shared structures (no wait queue entry, no on-stack timer), and resumes
++ * by calling fn(arg), which re-enters that loop without redoing one-time
++ * setup.
++ *
++ * Kernel threads without a park point keep a snapshot from completing.
++ */
++#ifndef _LINUX_KW_PARK_H
++#define _LINUX_KW_PARK_H
++
++#include <linux/compiler.h>
++#include <linux/types.h>
++
++struct notifier_block;
++
++#ifdef CONFIG_KW_PARK
++extern int kw_park_kthreads;
++extern int kw_park_users;
++
++void kw_park_kthread(int (*fn)(void *), void *arg);
++
++/*
++ * Called after a snapshot was restored into a new host instance, before
++ * any other task resumes: for drivers whose host side did not survive
++ * (connections the new host knows nothing about). Runs in kwparkd while
++ * every other task is still parked, so a callback must not wait for
++ * another task (no flush_work(), no completion).
++ */
++int kw_park_register_restore_notifier(struct notifier_block *nb);
++
++/*
++ * True while kernel threads are asked to park. Wait conditions that a
++ * plain wake_up_process() does not end (wait_event*()) add it, so that the
++ * thread gets back to its park point.
++ */
++static inline bool kw_park_pending(void)
++{
++	return unlikely(READ_ONCE(kw_park_kthreads));
++}
++
++/*
++ * True while user tasks are asked to park at their user-mode boundary. A
++ * user task that sleeps on its way there, never reaching it (the cgroup
++ * freezer's trap in get_signal()), leaves that sleep while this is set.
++ */
++static inline bool kw_park_users_pending(void)
++{
++	return unlikely(READ_ONCE(kw_park_users));
++}
++
++/*
++ * Park here if asked to. A parked thread resumes on a fresh stack in
++ * fn(arg), whose return value is its exit code as for a kthread function,
++ * and never returns from this call. On SMP the park may be called off
++ * while the thread is still on this stack (the cycle ended, or it was
++ * resumed before it switched out): then this returns and the caller goes
++ * on as if nothing had been pending, so the point must be one where that
++ * is right.
++ */
++static inline void kw_park_point(int (*fn)(void *), void *arg)
++{
++	if (kw_park_pending())
++		kw_park_kthread(fn, arg);
++}
++#else
++static inline bool kw_park_pending(void)
++{
++	return false;
++}
++
++static inline bool kw_park_users_pending(void)
++{
++	return false;
++}
++
++static inline void kw_park_point(int (*fn)(void *), void *arg)
++{
++}
++
++static inline int kw_park_register_restore_notifier(struct notifier_block *nb)
++{
++	return 0;
++}
++#endif
++
++#endif /* _LINUX_KW_PARK_H */
+diff --git a/include/linux/minmax.h b/include/linux/minmax.h
+new file mode 100644
+--- /dev/null
++++ b/include/linux/minmax.h
+@@ -0,0 +1,5 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++#ifndef _LINUX_MINMAX_H
++#define _LINUX_MINMAX_H
++#include <linux/kernel.h>
++#endif
+diff --git a/include/linux/mmap_lock.h b/include/linux/mmap_lock.h
+new file mode 100644
+--- /dev/null
++++ b/include/linux/mmap_lock.h
+@@ -0,0 +1,16 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++#ifndef _LINUX_MMAP_LOCK_H
++#define _LINUX_MMAP_LOCK_H
++
++/* 4.19 backport shim: the 5.x mmap_lock API maps onto mmap_sem. */
++#include <linux/mm_types.h>
++
++#define mmap_read_lock(mm)		down_read(&(mm)->mmap_sem)
++#define mmap_read_unlock(mm)		up_read(&(mm)->mmap_sem)
++#define mmap_read_trylock(mm)		down_read_trylock(&(mm)->mmap_sem)
++#define mmap_write_lock(mm)		down_write(&(mm)->mmap_sem)
++#define mmap_write_lock_killable(mm)	down_write_killable(&(mm)->mmap_sem)
++#define mmap_write_unlock(mm)		up_write(&(mm)->mmap_sem)
++#define mmap_write_trylock(mm)		down_write_trylock(&(mm)->mmap_sem)
++
++#endif /* _LINUX_MMAP_LOCK_H */
+diff --git a/include/uapi/linux/types.h b/include/uapi/linux/types.h
+--- a/include/uapi/linux/types.h
++++ b/include/uapi/linux/types.h
+@@ -13,6 +13,10 @@
+ 
+ #include <linux/posix_types.h>
+ 
++#ifdef __SIZEOF_INT128__
++typedef __signed__ __int128 __s128 __attribute__((aligned(16)));
++typedef unsigned __int128 __u128 __attribute__((aligned(16)));
++#endif
+ 
+ /*
+  * Below are truly Linux-specific types that should never collide with
+diff --git a/kernel/time/timer.c b/kernel/time/timer.c
+--- a/kernel/time/timer.c
++++ b/kernel/time/timer.c
+@@ -61,6 +61,9 @@ __visible u64 jiffies_64 __cacheline_aligned_in_smp = INITIAL_JIFFIES;
+ 
+ EXPORT_SYMBOL(jiffies_64);
+ 
++/* wasm-ld resolves linker-script aliases to the segment start; alias in C. */
++extern unsigned long volatile jiffies __attribute__((alias("jiffies_64")));
++
+ /*
+  * The timer wheel has LVL_DEPTH array levels. Each level provides an array of
+  * LVL_SIZE buckets. Each level is driven by its own clock and therefor each
+diff --git a/scripts/Makefile.build b/scripts/Makefile.build
+--- a/scripts/Makefile.build
++++ b/scripts/Makefile.build
+@@ -483,7 +483,10 @@ cmd_export_list = $(OBJDUMP) -h $< | \
+ 	sed -ne '/___ksymtab/s/.*+\([^ ]*\).*/EXTERN(\1)/p' >$(ksyms-lds);\
+ 	rm -f $(dummy-object);\
+ 	echo | $(CC) $(a_flags) -c -o $(dummy-object) -x assembler -;\
+-	$(LD) $(ld_flags) -r -o $@ -T $(ksyms-lds) $(dummy-object);\
++	if [ -s $(ksyms-lds) ]; then \
++		echo "warning: wasm-ld cannot use a linker script with -r; ignoring $(ksyms-lds)" >&2; \
++	fi; \
++	$(LD) $(ld_flags) -r -o $@ $(dummy-object);\
+ 	rm $(dummy-object) $(ksyms-lds)
+ 
+ $(obj)/lib-ksyms.o: $(lib-target) FORCE
+diff --git a/scripts/link-vmlinux.sh b/scripts/link-vmlinux.sh
+--- a/scripts/link-vmlinux.sh
++++ b/scripts/link-vmlinux.sh
+@@ -96,7 +96,7 @@ vmlinux_link()
+ 			${1}"
+ 
+ 		${LD} ${KBUILD_LDFLAGS} ${LDFLAGS_vmlinux} -o ${2}	\
+-			-T ${lds} ${objects}
++			--script=${lds} ${objects}
+ 	else
+ 		objects="-Wl,--whole-archive			\
+ 			built-in.a				\
+diff --git a/scripts/mksysmap b/scripts/mksysmap
+--- a/scripts/mksysmap
++++ b/scripts/mksysmap
+@@ -41,4 +41,4 @@
+ # so we just ignore them to let readprofile continue to work.
+ # (At least sparc64 has __crc_ in the middle).
+ 
+-$NM -n $1 | grep -v '\( [aNUw] \)\|\(__crc_\)\|\( \$[adt]\)\|\( \.L\)\|\( L0\)' > $2
++($NM -n $1 | grep -v '\( [aNUw] \)\|\(__crc_\)\|\( \$[adt]\)\|\( \.L\)\|\( L0\)' > $2) || { echo "warning: nm failed on $1; writing an empty $2" >&2; : > $2; }
+diff --git a/scripts/mod/mk_elfconfig.c b/scripts/mod/mk_elfconfig.c
+--- a/scripts/mod/mk_elfconfig.c
++++ b/scripts/mod/mk_elfconfig.c
+@@ -14,29 +14,34 @@ main(int argc, char **argv)
+ 		fprintf(stderr, "Error: input truncated\n");
+ 		return 1;
+ 	}
+-	if (memcmp(ei, ELFMAG, SELFMAG) != 0) {
+-		fprintf(stderr, "Error: not ELF\n");
+-		return 1;
+-	}
+-	switch (ei[EI_CLASS]) {
+-	case ELFCLASS32:
++	if (memcmp(ei, "\x00" "asm", 4UL) == 0) {
++		/* Wasm (not ELF) - provide some emulation. */
+ 		printf("#define KERNEL_ELFCLASS ELFCLASS32\n");
+-		break;
+-	case ELFCLASS64:
+-		printf("#define KERNEL_ELFCLASS ELFCLASS64\n");
+-		break;
+-	default:
+-		exit(1);
+-	}
+-	switch (ei[EI_DATA]) {
+-	case ELFDATA2LSB:
+ 		printf("#define KERNEL_ELFDATA ELFDATA2LSB\n");
+-		break;
+-	case ELFDATA2MSB:
+-		printf("#define KERNEL_ELFDATA ELFDATA2MSB\n");
+-		break;
+-	default:
+-		exit(1);
++	} else if (memcmp(ei, ELFMAG, SELFMAG) != 0) {
++		fprintf(stderr, "Error: not ELF, nor Wasm\n");
++		return 1;
++	} else {
++		switch (ei[EI_CLASS]) {
++		case ELFCLASS32:
++			printf("#define KERNEL_ELFCLASS ELFCLASS32\n");
++			break;
++		case ELFCLASS64:
++			printf("#define KERNEL_ELFCLASS ELFCLASS64\n");
++			break;
++		default:
++			exit(1);
++		}
++		switch (ei[EI_DATA]) {
++		case ELFDATA2LSB:
++			printf("#define KERNEL_ELFDATA ELFDATA2LSB\n");
++			break;
++		case ELFDATA2MSB:
++			printf("#define KERNEL_ELFDATA ELFDATA2MSB\n");
++			break;
++		default:
++			exit(1);
++		}
+ 	}
+ 
+ 	if (sizeof(unsigned long) == 4) {
+diff --git a/usr/initramfs_data.S b/usr/initramfs_data.S
+--- a/usr/initramfs_data.S
++++ b/usr/initramfs_data.S
+@@ -25,11 +25,21 @@
+ #include <linux/stringify.h>
+ #include <asm-generic/vmlinux.lds.h>
+ 
++#ifdef __wasm__ /* stock LLVM WasmAsmParser rejects the "a" flag */
++.section .init.ramfs,"",@
++#else
+ .section .init.ramfs,"a"
++#endif
+ __irf_start:
+ .incbin __stringify(INITRAMFS_IMAGE)
+ __irf_end:
++#ifdef __wasm__
++.size __irf_start, __irf_end - __irf_start
++.size __irf_end, 0
++.section .init.ramfs.info,"",@
++#else
+ .section .init.ramfs.info,"a"
++#endif
+ .globl __initramfs_size
+ __initramfs_size:
+ #ifdef CONFIG_64BIT
+@@ -37,3 +47,6 @@ __initramfs_size:
+ #else
+ 	.long __irf_end - __irf_start
+ #endif
++#ifdef __wasm__
++.size __initramfs_size, __SIZEOF_LONG__
++#endif
