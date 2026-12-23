@@ -234,6 +234,12 @@
 //                                      session if the capture ends; the host dashboard (?host=)
 //                                      launches its iframes with it and controls them over
 //                                      postMessage (wire/auto.ts, host.tsx). Off by default.
+//   ?kiosk=1                           URL only: hide the page's chrome (top bar, Dock, keys,
+//                                      launcher, overlays) and every window but #win-display,
+//                                      which fills the viewport borderless (style.css,
+//                                      :root[data-kiosk]); the host dashboard's iframes load it
+//                                      so each one is just a RubyOS screen in a host window.
+//                                      Off by default.
 import { DEFAULT_MEMORY_FALLBACK_MIB, MAX_CPUS, autoMemoryMiB, glUrl, kernelSmpUrl as defaultKernelSmpUrl, kernelUrl as defaultKernelUrl, opfsBlocker, vkShaderUrl, webCpuBlocker } from "./sdk.ts";
 import { distros as DISTROS, kernelCatalog } from "virtual:unkernel-kernel";
 import { autoSuspendDefault, parseAutoSuspend } from "./autosuspend.ts";
@@ -459,6 +465,8 @@ export interface Config {
 	simulate: string[];
 	/** ?wirehost=1 (URL only): auto-share the guest display over Wire once it opens (wire/auto.ts). */
 	wireHost: boolean;
+	/** ?kiosk=1 (URL only): no page chrome, only the guest display filling the viewport (style.css :root[data-kiosk]). */
+	kiosk: boolean;
 	/** Seconds the tab is hidden before the page suspends the machine by itself (0: at once), or null: never (?autosuspend=, autosuspend.ts). */
 	autosuspend: number | null;
 	/** The Auto-suspend option: "0", "now" or seconds. */
@@ -879,6 +887,7 @@ export function readConfig(search: string = location.search, saved: Record<strin
 		verbose: params.get("verbose") === "1",
 		simulate: (url.get("simulate") || "").split(",").filter(Boolean),
 		wireHost: url.get("wirehost") === "1",
+		kiosk: url.get("kiosk") === "1",
 		autosuspend: autosuspend.delayS,
 		autosuspendParam: autosuspend.value,
 		autosuspendDefault: autoSuspendDefault(mobile),

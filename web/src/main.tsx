@@ -40,6 +40,10 @@ if (/Macintosh/.test(navigator.userAgent) && !navigator.maxTouchPoints) {
 }
 
 const cfg = (KW.config = readConfig());
+// ?kiosk=1 (host.tsx's iframes): mark the root before the first render so the
+// kiosk rules (style.css) hide the page chrome with no flash.
+if (cfg.kiosk) document.documentElement.dataset.kiosk = "1";
+else delete document.documentElement.dataset.kiosk;
 const ui = createUi(cfg);
 KW.ui = ui;
 // The desktop theme first (themes/index.ts: a saved one other than the page's own is a chunk to fetch), so the first render is its.

@@ -145,12 +145,13 @@ overlayfs, behaves as it does on a server, because it runs the same code.
   viewer's browser terminal. The share link shows a QR code for phones.
 - **Host several games in one tab**: open `?host=3` (or `?host=2`) on the
   Linux 4.19 RubyOS page (`?kernel=linux-4.19&distro=rubyos&host=3`) and the
-  RubyOS Host dashboard runs 2 to 4 independent RubyOS instances, each in its
-  own Wire room with its own share link and QR code. Scan a room's QR on your
-  phone, tap Request to play, and click Allow in that room's card; another
-  player can join the same game (shared control) while spectators watch. Each
-  room card shows viewers, players and pending requests with Allow, Deny and
-  Revoke, and Expand shows one room at a time.
+  RubyOS Host desktop runs 2 to 4 independent RubyOS instances as windows
+  under one top bar and one dock (tiled, draggable, minimizable, maximizable).
+  Each window is a kiosk-mode instance (its own kernel and guest framebuffer)
+  in its own Wire room; its title bar has a collapsible share panel with the
+  room's QR code, share link, viewers and players. Scan a window's QR on your
+  phone, tap Request to play, and click Allow in that window; another player
+  can join the same window (shared control) while spectators watch.
 - **[Embed Linux in your app](#-use-it-from-javascript)** with a
   zero-dependency TypeScript SDK, published as
   [`unkernel`](https://www.npmjs.com/package/unkernel). The same kernel file
@@ -210,8 +211,9 @@ The page takes a few URL parameters:
 | `?gl=0` | No guest GL (on by default on Debian and LibreELEC: the guest's Mesa renders through your browser's WebGL2, see below) |
 | `?wire=<room>` | Open the standalone read-only Wire viewer for a session (no kernel boot) |
 | `?wireSignal=ws://...` | Use that Wire signaling relay instead of the build's `KW_WIRE` (or local `BroadcastChannel`) |
-| `?host=2` / `?host=3` | RubyOS Host dashboard: 2 to 4 (default 3) RubyOS instances in one tab, each in its own Wire room with its own QR code and shared-control players |
-| `?wirehost=1` | Auto-share this instance's guest display over Wire as soon as it opens (used by the host dashboard's iframes) |
+| `?host=2` / `?host=3` | RubyOS Host desktop: 2 to 4 (default 3) RubyOS windows under one dock, each in its own Wire room with its own QR code and shared-control players |
+| `?wirehost=1` | Auto-share this instance's guest display over Wire as soon as it opens (used by the host desktop's iframes) |
+| `?kiosk=1` | Show only the guest display full-bleed (no page top bar, dock, windows or title bars); used for each RubyOS window on the host desktop |
 
 On Debian and LibreELEC the guest gets a GPU (`/dev/dri`, Settings, Guest
 GL): Mesa's virgl driver draws through your browser's WebGL2. The renderer

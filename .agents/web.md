@@ -92,14 +92,18 @@ their top):
   takes approve/deny/revoke commands from it); `components/QrCode.tsx` draws
   the QR in the Wire window and the host dashboard; `?wire=<room>` in
   `entry.ts` opens `wire-viewer.tsx` without booting the kernel; `?host=N`
-  (1 to 4, default 3) opens `host.tsx`, the RubyOS host dashboard: N
-  same-origin iframes of this page launched with `?wirehost=1&data=0`, each
-  its own kernel, Wire room and share-link QR, with the room's pending/active
-  players controlled over postMessage; `KW_WIRE` or `?wireSignal=` selects
-  the WebSocket relay in `cloudflare/wire/`, else `BroadcastChannel` for
-  same-browser tabs. `wire/control.ts`'s `isRemoteControlActive()` gate
-  stays false under shared control (display.ts/Display.tsx still consult
-  it).
+  (1 to 4, default 3) opens `host.tsx`, the RubyOS Host desktop: one top bar
+  and one dock with N RubyOS windows (tiled, draggable, minimizable,
+  maximizable, each a same-origin iframe of this page launched with
+  `?wirehost=1&kiosk=1&data=0` so it shows only its guest framebuffer), each
+  its own kernel and Wire room; each window's title bar has a collapsible
+  share panel with its QR, link and pending/active players controlled over
+  postMessage. `?kiosk=1` (`config.ts`, `main.tsx` sets `data-kiosk` on
+  `<html>`, style.css hides the page chrome and pins `#win-display` to the
+  viewport). `KW_WIRE` or `?wireSignal=` selects the WebSocket relay in
+  `cloudflare/wire/`, else `BroadcastChannel` for same-browser tabs.
+  `wire/control.ts`'s `isRemoteControlActive()` gate stays false under shared
+  control (display.ts/Display.tsx still consult it).
 - `apps/`: the launcher's apps (Launcher, below); `apps/sdlwl.ts`,
   `apps/xkms.ts` and `apps/xwl.ts` are what the SDL Wayland games, the
   apps on X on the DRM device and the Xwayland apps share.

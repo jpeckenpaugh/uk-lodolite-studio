@@ -1069,3 +1069,75 @@ button.kc-shift:hover { background: --alpha(var(--color-ink) / 20%); }
 
 /* ---- reduced motion ------------------------------------------------------ */
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after, ::backdrop { animation: none !important; transition: none !important; } }
+
+/* ---- the kiosk mode (config.ts ?kiosk=1, main.tsx :root[data-kiosk]) ------
+   One embedded RubyOS instance with no page chrome: the host dashboard
+   (host.tsx, ?host=) loads each instance in an iframe with ?kiosk=1 so the
+   iframe is only the guest's display, while the host page draws one desktop
+   (its top bar, its own windows and one Dock) around them. Hide the top bar,
+   the Dock, the keys bar, the launcher, the overlays and every window but
+   the Display window; the Display window (#win-display) is a borderless
+   full-viewport box (position fixed beats its inline geometry), its title
+   bar and resize edges gone and its body filling it. #fb-layer fills that
+   body and #fb scales to it (Display.tsx's useSize / ResizeObserver). */
+:root[data-kiosk] {
+	--tb-space: 0px;
+}
+:root[data-kiosk] :is(
+	#topbar, #dock, #dock-edge, #dock-label, #dock-stack, #dock-stack-menu, #keys,
+	#launcher, #launcher-folder, #keys-hud, #desk-res, #wallpaper, .wp-credit,
+	#resume-card, #other-tab-card
+) {
+	display: none !important;
+}
+/* Every window but the Display's (they stay mounted and their guests keep running). */
+:root[data-kiosk] .wm-win:not(#win-display) {
+	visibility: hidden !important;
+	pointer-events: none !important;
+}
+:root[data-kiosk] #win-display > :is(.wm-title, .wm-strip, .wm-edge),
+:root[data-kiosk] #win-display .wm-edge {
+	display: none !important;
+}
+:root[data-kiosk] #app {
+	inset: 0 !important; width: 100vw !important; height: 100vh !important;
+	display: block !important; background: #000 !important;
+}
+:root[data-kiosk] #desktop {
+	position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important;
+	min-width: 0 !important; min-height: 0 !important; background: #000 !important;
+}
+:root[data-kiosk] #workspace {
+	position: fixed !important; inset: 0 !important; top: 0 !important; right: 0 !important;
+	bottom: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important;
+}
+:root[data-kiosk] #win-display {
+	position: fixed !important; inset: 0 !important;
+	left: 0 !important; top: 0 !important;
+	width: 100vw !important; height: 100vh !important;
+	min-width: 0 !important; min-height: 0 !important; max-width: none !important; max-height: none !important;
+	z-index: 60 !important;
+	margin: 0 !important; padding: 0 !important;
+	border: 0 !important; border-radius: 0 !important;
+	background: #000 !important; box-shadow: none !important;
+	transform: none !important; translate: none !important; scale: none !important; rotate: none !important;
+	visibility: visible !important; opacity: 1 !important;
+}
+:root[data-kiosk] #win-display > .wm-body {
+	flex: 1 1 auto !important; width: 100% !important; height: 100% !important;
+	min-width: 0 !important; min-height: 0 !important;
+	margin: 0 !important; padding: 0 !important;
+	border: 0 !important; border-radius: 0 !important;
+	background: #000 !important;
+}
+:root[data-kiosk] #fb-layer {
+	position: absolute !important; inset: 0 !important;
+	width: 100% !important; height: 100% !important;
+	border-radius: 0 !important;
+}
+/* Touch devices in full screen or rotated: the page-covering layer holds #fb-layer over the page. */
+:root[data-kiosk] #fb-cover {
+	position: fixed !important; inset: 0 !important;
+	width: 100vw !important; height: 100vh !important;
+	z-index: 61 !important; border-radius: 0 !important;
+}
