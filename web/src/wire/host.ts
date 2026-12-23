@@ -23,6 +23,7 @@ import type { HostControlMessage, HostControlState, RemoteInputState, WireMessag
 import { createSignal } from "./signal.ts";
 import type { WireCapture } from "./capture.ts";
 import { evdev } from "../display.ts";
+import { KW } from "../kw.ts";
 import { BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, domCodeToLinux } from "../sdk.ts";
 import { setRemoteControlActive } from "./control.ts";
 
@@ -85,6 +86,31 @@ const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.m
 const emptyInput = (): RemoteInputState => ({ keyboard: false, mouse: false, tablet: false });
 const sameInput = (a: RemoteInputState, b: RemoteInputState): boolean =>
 	a.keyboard === b.keyboard && a.mouse === b.mouse && a.tablet === b.tablet;
+
+/** Map a viewer key event to terminal input bytes (used when no guest evdev keyboard is open). */
+function terminalKeySequence(m: Record<string, unknown>): string | null {
+	const key = typeof m.key === "string" ? m.key : "";
+	const ctrl = m.ctrl === true, alt = m.alt === true, shift = m.shift === true, meta = m.meta === true;
+	if (meta) return null;
+	if (ctrl) {
+		if (key === " ") return "\x00";
+		if (key === "?") return "\x7f";
+		if (key.length === 1) {
+			const c = key.toUpperCase().charCodeAt(0);
+			if (c >= 64 && c <= 95) return String.fromCharCode(c - 64);
+		}
+	}
+	const table: Record<string, string> = {
+		Enter: "\r", Backspace: "\x7f", Tab: shift ? "\x1b[Z" : "\t", Escape: "\x1b",
+		ArrowUp: "\x1b[A", ArrowDown: "\x1b[B", ArrowRight: "\x1b[C", ArrowLeft: "\x1b[D",
+		Home: "\x1b[H", End: "\x1b[F", PageUp: "\x1b[5~", PageDown: "\x1b[6~", Delete: "\x1b[3~", Insert: "\x1b[2~",
+		F1: "\x1bOP", F2: "\x1bOQ", F3: "\x1bOR", F4: "\x1bOS", F5: "\x1b[15~", F6: "\x1b[17~", F7: "\x1b[18~",
+		F8: "\x1b[19~", F9: "\x1b[20~", F10: "\x1b[21~", F11: "\x1b[23~", F12: "\x1b[24~",
+	};
+	if (Object.prototype.hasOwnProperty.call(table, key)) return table[key]!;
+	if (key.length === 1) return (alt ? "\x1b" : "") + key;
+	return null;
+}
 
 /** Start sharing `capture` as a host session in a room. */
 export function startHostSession(opts: HostOptions): HostSession {
@@ -224,9 +250,22 @@ export function startHostSession(opts: HostOptions): HostSession {
 		if (controller !== viewerId) return;
 		if (m.type === "input-key") {
 			if (typeof m.code !== "string" || m.code.length === 0 || m.code.length > 64 || typeof m.down !== "boolean") return;
-			const code = domCodeToLinux(m.code);
-			if (code === undefined) return;
-			evdev()?.key(code, m.down);
+			const ev = evdev();
+			if (ev?.keyboardOpen) {
+				if (m.repeat === true) return;
+				const code = domCodeToLinux(m.code);
+				if (code === undefined) return;
+				ev.key(code, m.down);
+			} else if (m.down) {
+				// No guest input device is open (e.g. a terminal-only session):
+				// send the key to the page's current terminal instead.
+				const seq = terminalKeySequence(m);
+				if (!seq) return;
+				const list = KW.windows?.list();
+				const n = list?.find((t) => t.current)?.n ?? 0;
+				if (KW.windows) KW.windows.send(n, seq);
+				else KW.term?.send(seq);
+			}
 		} else if (m.type === "input-pointer") {
 			if (typeof m.x !== "number" || !Number.isFinite(m.x) || typeof m.y !== "number" || !Number.isFinite(m.y)) return;
 			evdev()?.moveTo(clamp(m.x, 0, 1), clamp(m.y, 0, 1));

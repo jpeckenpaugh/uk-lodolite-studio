@@ -168,7 +168,7 @@ function WireViewer({ room }: { room: string }) {
 									? pointerLocked
 										? "Mouse captured. Press Esc to release the pointer."
 										: "Click the video to capture the mouse."
-									: "Keyboard only until the guest opens a mouse device."}
+									: "Keyboard controls the focused terminal; start a GUI app for mouse control."}
 						</span>
 					</>
 				)}

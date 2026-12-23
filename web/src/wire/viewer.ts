@@ -19,7 +19,7 @@
 // carries the control phase (plus any message) and the guest's open input
 // devices reported by the host.
 import { RTC_CONFIG, WIRE_CONTROL_CHANNEL, isIceCandidateInit, isSessionDescription, randomId } from "./types.ts";
-import type { RemoteInputState, SignalKind, SignalStatus, ViewerControlMessage, ViewerControlState, WireMessage, WireSignal } from "./types.ts";
+import type { RemoteInputState, SignalKind, SignalStatus, ViewerControlMessage, ViewerControlState, WireKeyModifiers, WireMessage, WireSignal } from "./types.ts";
 import { createSignal } from "./signal.ts";
 
 export type ViewerPhase = "waiting" | "connected" | "ended" | "disconnected" | "error";
@@ -54,7 +54,7 @@ export interface ViewerSession {
 	requestControl(): void;
 	/** Give up requesting/held control. */
 	releaseControl(): void;
-	sendKey(code: string, down: boolean): void;
+	sendKey(code: string, down: boolean, mods?: WireKeyModifiers): void;
 	/** Absolute pointer position, normalized 0..1. */
 	sendPointer(x: number, y: number): void;
 	/** Relative mouse movement (pixels). */
@@ -250,11 +250,20 @@ export function startViewerSession(opts: ViewerOptions): ViewerSession {
 		input = emptyInput();
 		emit();
 	}
-	function sendKey(code: string, down: boolean): void {
+	function sendKey(code: string, down: boolean, mods?: WireKeyModifiers): void {
 		const channel = readyControlChannel();
 		if (!channel) return;
 		if (typeof code !== "string" || code.length === 0 || code.length > MAX_CODE || typeof down !== "boolean") return;
-		sendControlMessage(channel, { type: "input-key", code, down });
+		const msg: ViewerControlMessage = { type: "input-key", code, down };
+		if (mods && typeof mods === "object") {
+			if (typeof mods.key === "string" && mods.key.length <= 32) msg.key = mods.key;
+			if (typeof mods.ctrl === "boolean") msg.ctrl = mods.ctrl;
+			if (typeof mods.alt === "boolean") msg.alt = mods.alt;
+			if (typeof mods.shift === "boolean") msg.shift = mods.shift;
+			if (typeof mods.meta === "boolean") msg.meta = mods.meta;
+			if (typeof mods.repeat === "boolean") msg.repeat = mods.repeat;
+		}
+		sendControlMessage(channel, msg);
 	}
 	function sendPointer(x: number, y: number): void {
 		const channel = readyControlChannel();

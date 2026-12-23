@@ -270,7 +270,7 @@ export function Wire({ id = "wire" }: { id?: string }) {
 										Viewer <code className="font-mono break-all" title={control.pending}>{shortViewerId(control.pending)}</code> requests control
 									</div>
 									<p className="mt-0.5 text-[11.5px] leading-snug text-muted">
-										They will be able to type and use the mouse in the guest display. You can revoke control at any time.
+										They will be able to type into the guest display (or the focused terminal when no display app is open) and use the mouse in the guest display. You can revoke control at any time.
 										{live.mode === "screen" && " Pointer control is mapped to the guest display; use Share guest display for accurate pointer positions."}
 									</p>
 								</div>

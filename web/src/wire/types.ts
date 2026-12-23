@@ -126,11 +126,22 @@ export interface HostControlState {
 /** The DataChannel label remote control uses. */
 export const WIRE_CONTROL_CHANNEL = "wire-control";
 
+/** Optional keyboard details alongside a physical key code (for terminal fallback). */
+export interface WireKeyModifiers {
+	/** KeyboardEvent.key: the layout's character or special key name. */
+	key?: string;
+	ctrl?: boolean;
+	alt?: boolean;
+	shift?: boolean;
+	meta?: boolean;
+	repeat?: boolean;
+}
+
 /** A message a viewer sends to the host over the control channel. */
 export type ViewerControlMessage =
 	| { type: "control-request" }
 	| { type: "control-release" }
-	| { type: "input-key"; code: string; down: boolean }
+	| ({ type: "input-key"; code: string; down: boolean } & WireKeyModifiers)
 	| { type: "input-pointer"; x: number; y: number }
 	| { type: "input-move"; dx: number; dy: number }
 	| { type: "input-button"; button: number; down: boolean }

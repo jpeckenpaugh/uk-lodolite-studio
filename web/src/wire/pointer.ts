@@ -13,8 +13,17 @@
 // - neither: keyboard only.
 // Cleanup, window blur and pointer lock loss release held keys and buttons;
 // cleanup also exits pointer lock.
+export interface ViewerKeyModifiers {
+	key?: string;
+	ctrl?: boolean;
+	alt?: boolean;
+	shift?: boolean;
+	meta?: boolean;
+	repeat?: boolean;
+}
+
 export interface ViewerInputSink {
-	sendKey(code: string, down: boolean): void;
+	sendKey(code: string, down: boolean, mods?: ViewerKeyModifiers): void;
 	sendPointer(x: number, y: number): void;
 	sendMove(dx: number, dy: number): void;
 	sendButton(button: number, down: boolean): void;
@@ -87,17 +96,25 @@ export function attachViewerInput(opts: ViewerInputOptions): () => void {
 	};
 
 	// ---- keyboard (window capture, so focused page controls do not swallow it) ----
+	const keyMods = (e: KeyboardEvent): ViewerKeyModifiers => ({
+		key: e.key, ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, meta: e.metaKey, repeat: e.repeat,
+	});
 	const onKeyDown = (e: KeyboardEvent): void => {
 		if (!e.code || e.isComposing || isEditable(e.target)) return;
-		if (keys.has(e.code)) { e.preventDefault(); return; }
+		if (keys.has(e.code)) {
+			// A held key repeats: the terminal fallback needs it, evdev ignores repeats.
+			sink.sendKey(e.code, true, keyMods(e));
+			e.preventDefault();
+			return;
+		}
 		keys.add(e.code);
-		sink.sendKey(e.code, true);
+		sink.sendKey(e.code, true, keyMods(e));
 		e.preventDefault();
 	};
 	const onKeyUp = (e: KeyboardEvent): void => {
 		if (!e.code || e.isComposing || !keys.has(e.code)) return;
 		keys.delete(e.code);
-		sink.sendKey(e.code, false);
+		sink.sendKey(e.code, false, keyMods(e));
 		e.preventDefault();
 	};
 
