@@ -102,7 +102,12 @@ their top):
   another window and each window gets its own Dock tile. `?host=N`
   (`config.ts` `hostInstances`, 1 to 4, default 3; `entry.ts` fills in the
   RubyOS kernel/distro defaults) boots the normal page and opens N-1 extra
-  RubyOS windows. `?kiosk=1` (`config.ts`, `main.tsx` sets `data-kiosk` on
+  RubyOS windows (`autoOpenRubyOSWindows()`): after the main Display window
+  opens, on a wide landscape viewport (innerWidth >= 900, wider than tall,
+  not compact, at least 240 px per column) it minimizes the Terminal and
+  tiles the Display plus the extras side by side as equal columns with a
+  10 px margin/gap; on narrow/portrait viewports the extras just open as
+  usual. `?kiosk=1` (`config.ts`, `main.tsx` sets `data-kiosk` on
   `<html>`, style.css hides the page chrome and pins `#win-display` to the
   viewport). `KW_WIRE` or `?wireSignal=` selects the WebSocket relay in
   `cloudflare/wire/`, else `BroadcastChannel` for same-browser tabs.

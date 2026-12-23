@@ -350,17 +350,74 @@ export function openRubyOSWindows(count: number): void {
 }
 
 /**
+ * Whether N windows can sit side-by-side as columns: only on a wide landscape
+ * viewport (not a phone or a portrait window), where each column stays at
+ * least ~240 px wide.
+ */
+function columnLayoutFits(n: number): boolean {
+	if (typeof window === "undefined") return false;
+	if (wm$.get().compact) return false;
+	if (window.innerWidth < 900 || window.innerWidth <= window.innerHeight) return false;
+	return window.innerWidth >= n * 240;
+}
+
+/** The gap around and between tiled RubyOS columns (px). */
+const TILE_GAP = 10;
+
+/**
+ * Arrange the given window ids (the main Display first, then the extra RubyOS
+ * windows) as equal-width columns filling the workspace height, side by side.
+ * Does nothing when the viewport is too narrow or portrait (columnLayoutFits).
+ */
+function tileRubyOSColumns(ids: string[]): void {
+	const n = ids.length;
+	if (n < 2 || !columnLayoutFits(n)) return;
+	const { area } = wm$.get();
+	if (!area.w || !area.h) return;
+	const w = Math.floor((area.w - 2 * TILE_GAP - (n - 1) * TILE_GAP) / n);
+	const h = area.h - 2 * TILE_GAP;
+	if (w < 240 || h < 200) return;
+	// restore() un-maximizes (and un-minimizes) and focuses; resize then sets the column exactly.
+	for (let i = 0; i < n; i++) {
+		const id = ids[i]!;
+		const win = wm.get(id);
+		if (!win) continue;
+		if (win.maximized || win.snap || win.minimized) wm.restore(id);
+		wm.resize(id, { x: TILE_GAP + i * (w + TILE_GAP), y: TILE_GAP, w, h });
+	}
+	const last = ids[n - 1]!;
+	if (wm.get(last)) wm.focus(last);
+}
+
+/**
  * For ?host=N: wait for the main RubyOS Display window to open first (it opens
- * maximized and focused when the guest takes /dev/fb0), then open the extra
- * RubyOS windows on top of it; open them anyway after a timeout (e.g. a page
- * whose guest never opens the display).
+ * maximized and focused when the guest takes /dev/fb0). On a wide landscape
+ * viewport, minimize the Terminal and tile the main Display plus the N-1 extra
+ * RubyOS windows side-by-side as equal columns; on narrow/portrait viewports
+ * (or after a timeout) just open the extra windows as usual.
  */
 export function autoOpenRubyOSWindows(count: number): void {
 	if (count <= 0) return;
 	const start = Date.now();
 	const tick = (): void => {
 		if (wm.get("display") || Date.now() - start > 30000) {
-			openRubyOSWindows(count);
+			const n = count + 1;
+			if (!columnLayoutFits(n)) {
+				openRubyOSWindows(count);
+				return;
+			}
+			// The Terminal is not part of the RubyOS row: minimize it for a clean layout.
+			if (wm.get("terminal-1")) wm.minimize("terminal-1");
+			// Un-maximize the main Display first so the Dock shows and the workspace's area settles.
+			const display = wm.get("display");
+			if (display && (display.maximized || display.snap)) wm.restore("display");
+			setTimeout(() => {
+				const before = new Set(wm.list().map((w) => w.id));
+				openRubyOSWindows(count);
+				const added = wm.list().map((w) => w.id).filter((id) => !before.has(id));
+				const ids = [...(wm.get("display") ? ["display"] : []), ...added];
+				tileRubyOSColumns(ids);
+			}, 180);
 			return;
 		}
 		setTimeout(tick, 200);

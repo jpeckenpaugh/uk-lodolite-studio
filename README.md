@@ -152,7 +152,10 @@ overlayfs, behaves as it does on a server, because it runs the same code.
   its QR on your phone, tap Request to play, and click Allow in that window;
   another player can join the same window (shared control) while spectators
   watch. `?host=3` (or `?host=2`) boots the Linux 4.19 RubyOS page and opens
-  that many RubyOS windows at once.
+  that many RubyOS windows at once; on a wide landscape viewport they are
+  arranged side by side as equal columns beside the main Display window (the
+  Terminal is minimized), while narrow or portrait viewports keep the normal
+  overlapping windows.
 - **[Embed Linux in your app](#-use-it-from-javascript)** with a
   zero-dependency TypeScript SDK, published as
   [`unkernel`](https://www.npmjs.com/package/unkernel). The same kernel file
@@ -212,7 +215,7 @@ The page takes a few URL parameters:
 | `?gl=0` | No guest GL (on by default on Debian and LibreELEC: the guest's Mesa renders through your browser's WebGL2, see below) |
 | `?wire=<room>` | Open the standalone read-only Wire viewer for a session (no kernel boot) |
 | `?wireSignal=ws://...` | Use that Wire signaling relay instead of the build's `KW_WIRE` (or local `BroadcastChannel`) |
-| `?host=2` / `?host=3` | Boot the RubyOS page and open 2 to 4 (default 3) RubyOS windows in total: the main Display plus extra RubyOS app windows, each in its own Wire room with its own QR code and shared-control players |
+| `?host=2` / `?host=3` | Boot the RubyOS page and open 2 to 4 (default 3) RubyOS windows in total: the main Display plus extra RubyOS app windows, each in its own Wire room with its own QR code and shared-control players. On a wide landscape viewport the windows are tiled side by side as equal columns; on narrow or portrait viewports they are ordinary overlapping windows |
 | `?wirehost=1` | Auto-share this instance's guest display over Wire as soon as it opens (used by the host desktop's iframes) |
 | `?kiosk=1` | Show only the guest display full-bleed (no page top bar, dock, windows or title bars); used for each RubyOS window on the host desktop |
 
