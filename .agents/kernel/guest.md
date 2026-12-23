@@ -184,18 +184,21 @@ with one floor: an image from before kwbox does not boot on a base with it
   no other device gets one, and `/run/udev/control`, which says udev runs,
   stays absent, 2026-11-29), `drm.vblankoffdelay` 100 ms (kernel/devices.md, kwvirtio), and with
   `kw.wayland=1` wland's relay (`wland --boot`, above).
-- The image's user: every distro image has `user` (uid and gid 1000,
-  `/home/user` mode 700, `install_user` in guest/lib/stage.sh; bash on
-  Debian, `/bin/sh` on Alpine) in audio, video, input and users, plus sudo
-  (Debian) or wheel (Alpine), with sudo without a password and without a
-  tty (Debian's sudo, `/etc/sudoers.d/kw-user`; Alpine's doas with
-  doas-sudo-shim as `sudo`, `/etc/doas.d/kw-user.conf`). kwtty's console
-  (`kwtty login`) and sessions run as it (Guest tools, below); the base
-  shell, which has no such account, stays root's. `poweroff`, `halt` and
-  `reboot` in `/usr/local/sbin` go through `sudo -n` for another user than
-  root. Its home has the README (`guest/common/README`, rendered per distro
-  by `install_readme`: `@KEY@` values and `@if DISTRO` blocks; root's
-  home and the base shell have none).
+- The image's user: Alpine (when its doas packages were built in), Debian
+  and Tiny Core have `user` (uid and gid 1000, `/home/user` mode 700,
+  `install_user` in guest/lib/stage.sh; bash on Debian and Tiny Core,
+  `/bin/sh` on Alpine) in audio, video, input and users, plus sudo
+  (Debian, Tiny Core) or wheel (Alpine), with sudo without a password and
+  without a tty (Debian's sudo, `/etc/sudoers.d/kw-user`; Alpine's doas
+  with doas-sudo-shim as `sudo`, `/etc/doas.d/kw-user.conf`). LibreELEC has
+  no `user`: every session is root's and its `sudo` is a stub that exits 1.
+  kwtty's console (`kwtty login`) and sessions run as the user where there
+  is one (Guest tools, below); the base shell, which has no such account,
+  stays root's. `poweroff`, `halt` and `reboot` in `/usr/local/sbin` go
+  through `sudo -n` for another user than root. The user's home has the
+  README (`guest/common/README`, rendered per distro by `install_readme`:
+  `@KEY@` values and `@if DISTRO` blocks; root's home and the base shell
+  have none).
 - `/usr/lib/kw/welcome`: `Welcome to PRETTY_NAME on unkernel (aarch64)`,
   then `/run/kw-overlay.msg` in yellow on a terminal.
 - `/usr/lib/kw/net`: lo, and eth0 by DHCP with busybox udhcpc (lease
@@ -267,8 +270,8 @@ with one floor: an image from before kwbox does not boot on a base with it
 The kw layer's `/usr/lib/kw/bin/fx`, `claude`, `opencode`, `node`, `npm`,
 `npx`, `bun`, `bunx`, `uv` and `uvx` link to `/usr/lib/kw/shim`, which installs the real program on
 its first call and runs it (described at its top). Every distro has them, the page and
-the CLI alike; `test/distro.test.ts` checks them on each image (no
-network). On the page it takes the glibc arm64 files the page's mirror has
+the CLI alike; `test/distro.test.ts` checks them on Alpine and Debian (not
+LibreELEC or Tiny Core; no network). On the page it takes the glibc arm64 files the page's mirror has
 (claude, node, uv and the version lookups of opencode and uv) from
 `http://mirror.unkernel.dev` first, where that name resolves to a routed
 address (198.51.100.0/24: the page's own `fetch()`, web.md), and from the
@@ -377,7 +380,8 @@ upstream when the mirror fails; elsewhere from the upstreams only.
 ## Distro images (`kernel/build.sh distro`, `guest/distro/`)
 
 `guest/build.sh distro [NAME...]` writes `vendor/build/distro/NAME.erofs`
-and `NAME.ext4` (`KW_DISTRO_OUT` elsewhere, `KW_DISTRO_FORMATS` picks),
+and `NAME.ext4` (`KW_DISTRO_OUT` elsewhere, `KW_DISTRO_FORMATS` picks;
+`KW_DISTRO_FORMATS=ext4` for Linux 3.18's Alpine image),
 `NAME.id` (the image id) and then the index `distros.json` (guest/README.md),
 which a release publishes with the `.erofs` images for `fetchDistro()`
 (js.md).
@@ -469,6 +473,65 @@ layer: boot to a prompt 0.25 s (Alpine) and 0.32 s (Debian) from
   The user's `~/.bashrc` (from `/etc/skel`, whose two prompt lines the
   build makes no-ops) leaves the prompt to kw-prompt.sh; the build adds
   the group input (gid 101), which udev's package would.
+- **LibreELEC** (`distro/libreelec/`): the official LibreELEC 12.2.1 RPi4
+  aarch64 disk image's SYSTEM SquashFS (pinned in `pins.sh`, extracted with
+  `unsquashfs`; glibc, BusyBox, Kodi 21.3, Mesa, PulseAudio, ALSA, Python
+  3.11). RPi kernel modules/firmware, bootloader/DTBs, systemd, the udev
+  daemon/hwdata and GPIO support are removed; libudev and libsystemd.so.0
+  stay for Kodi, libinput and PulseAudio. LibreELEC's Mesa 25.1.9 (no
+  virgl/virtio_gpu) is replaced by a pinned 30-deb Debian 12 overlay: Mesa
+  25.0.7 (bookworm-backports; virgl, virtio_gpu, virpipe, llvmpipe and
+  kms_swrast in libgallium) plus glvnd 1.6.0, extracted with `dpkg-deb` into
+  `/usr/lib` (with `gbm/dri_gbm.so` and `50_mesa.json`). Custom
+  `/usr/local/sbin/kw-init` (not systemd) runs the kw layer's rc, welcome
+  and net, makes `/storage` and `/run/libreelec` state, runs `kw-drm-mode`
+  when `/dev/dri/card0` exists (modetest sets the connector's first mode so
+  its encoder is bound for Kodi's GBM backend; otherwise Kodi uses
+  off-screen mode), then busybox init with inittab: `kwbox tty login` on
+  hvc0, `kwbox tty serve`, respawned `kw-kodi` (`kodi-config`, `kodi.sh
+  --standalone -fs`, restarts after 2 s, waits for `net wait`) and the kw
+  shutdown. No installer or `user` account: every session is root's and
+  `sudo` is a stub exiting 1. Kodi requires `service.libreelec.settings`
+  installed, but its upstream `service.py` needs D-Bus/systemd and raises a
+  configuration error, so the add-on stays with a no-op stub `service.py`.
+  No warm set; the image is kernel-independent, built and validated by
+  `release.yml`, and offered on the 7.3 and 6.18 catalogs (fork release
+  `libreelec-v0.1` in `pages.yml`).
+- **Tiny Core** (`distro/tinycore/`): the official aarch64 port piCore64
+  17.0 (Tiny Core 17.1 is x86/x86_64 only). The rootfs cpio
+  (`rootfs-piCore64-17.0.zst`, pinned size and SHA-256) is taken from the
+  FAT32 partition of the pinned RPi disk image without root (`python3` reads
+  the MBR/FAT chain, `zstd` decompresses); boot-only `/init`, RPi
+  modules/firmware, syslinux and `/dev` nodes are stripped. glibc 2.42,
+  BusyBox 1.36.1, GNU Bash 5.3 plus readline/ncurses baked from pinned
+  piCore64 tczs (`unsquashfs`, with `/usr/local/tce.installed` markers); no
+  GUI/X. Custom `/usr/local/sbin/kw-init`: kw layer rc/welcome/net, Tiny
+  Core runtime directories and `/etc/sysconfig/tcedir`, the TCE directory
+  `/data/tce` with a data disk else `/tmp/tce`, loads `onboot.lst` at boot
+  as `user` (markers cleared first so `tce-load -i` remounts them; errors
+  go to `/tmp/kw-tce-boot.log` and are not fatal), `ldconfig`, then busybox
+  init/inittab (`kwbox tty login`, `kwbox tty serve`, shutdown). `user`
+  (uid 1000, bash, `/home/user` README, passwordless sudo, groups
+  sudo/staff/audio/video/input/users/tty) is added with `install_user`;
+  native `tc` (uid 1001, gid 50, `/bin/sh`, `/home/tc`) stays in passwd
+  but is not the session user; root's shell is bash and
+  `/etc/sysconfig/tcuser` is `user`. Interactive bash has
+  `command_not_found_handle` (`/etc/profile.d/kw-tce-auto.sh`,
+  `KW_AUTO_TCE=0` disables; noninteractive shells have no hook):
+  `/usr/local/sbin/kw-tce-install` first uses the baked
+  `/usr/local/lib/kw-tce-commands` map (2898 commands from the pinned
+  `provides.db.gz`, non-dev preferred) for an instant lookup; on a miss it
+  prints progress (`fetching the extension index`, etc.), fetches/caches
+  `provides.db.gz` in `$TCEDIR` (7-day refresh), searches exact bin paths
+  in `/usr/local/bin`, `/usr/local/sbin`, `/usr/bin`, `/usr/sbin`, `/bin`
+  and `/sbin` (non-dev preferred), falls back to direct `NAME.tcz` on the
+  mirror, then runs `tce-load -wi` (as `user` when called as root; tce-load
+  refuses root). Unknown/offline names and case typos (when the lower-case
+  command exists) get messages; HTTP repo (HTTPS needs openssl and
+  ca-certificates). No warm set. Tiny Core is currently offered only on the
+  6.18 catalog from the fork release `tinycore-v0.1`; it is not built or
+  checked by `release.yml` or included in the npm `fetchDistro()` release
+  assets, and `test/distro.test.ts` does not cover it.
 - **Foreign binaries (Debian)**: x86_64 and i386 run through box64;
   kw-init registers both ELF types with the interpreter
   `/usr/local/libexec/kw-binfmt`, which installs box64 and the

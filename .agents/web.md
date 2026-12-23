@@ -22,7 +22,10 @@ which React replaces with the desktop. In `web/src/` (most files are described a
 their top):
 
 - Entry and state: `main.tsx` (entry: config, renders the app, preflight
-  with the SDK's `checkSupport()`), `config.ts` (the settings, kept in
+  with the SDK's `checkSupport()`), `entry.ts` (first-load kernel chooser
+  gate), `chooser.ts` (the multi-kernel "Choose a machine" screen: kernel
+  cards and distro chips; writes `kw.kernel` and reloads with
+  `?kernel=<id>&distro=<name>`), `config.ts` (the settings, kept in
   localStorage, documented at its top), `store.ts` (the UI state, read
   with `useStore()`), `ui.ts` (`KW.ui`: the imperative API boot.ts and
   main.tsx drive, plus `nextSettings()`), `kw.ts` (`window.KW`),
@@ -125,16 +128,20 @@ the images into the output (below).
 
 ## The page's kernel and distro images
 
-The page runs the base bundle `unkernel.wasm` (the kernel and the base
+The page runs a base bundle `unkernel.wasm` (the kernel and the base
 initramfs, with the data disk template and the SMP patch section) and boots
-it with a read-only distro image (`alpine.erofs`, `debian.erofs`) that it
-attaches by URL and reads lazily with Range requests (the SDK's
-`createKernel({ distro })`, js.md, Disks). `pageSource()` in
-`web/scripts/kernel.ts` (described at its top) picks both when the dev
-server starts or a page build begins (the `unkernel:build-info` plugin's
-`config` hook in `vite.config.ts`, before anything is served or built), and
-logs which and why (a build between two lines of `=`). Building or
-deploying the page needs no kernel toolchain.
+it with a read-only distro image (`alpine`, `debian`, `libreelec`,
+`tinycore`; `.erofs`, or `.ext4` where there is no erofs, e.g. Linux
+3.18's Alpine) that it attaches by URL and reads lazily with Range requests
+(the SDK's `createKernel({ distro })`, js.md, Disks). With a kernel catalog
+(`vendor/kernels/<id>/`) the page first shows the "Choose a machine"
+chooser and boots the selected kernel's bundle and distro list; a
+single-kernel build (no catalog) behaves as before. `pageSource()` in
+`web/scripts/kernel.ts` (described at its top) picks the default bundle
+and images when the dev server starts or a page build begins (the
+`unkernel:build-info` plugin's `config` hook in `vite.config.ts`, before
+anything is served or built), and logs which and why (a build between two
+lines of `=`). Building or deploying the page needs no kernel toolchain.
 
 - The source, in this order:
   1. `KW_KERNEL=<file>` and/or `KW_DISTROS=<dir>` (relative to `web/`):
@@ -181,6 +188,33 @@ deploying the page needs no kernel toolchain.
   then (CI, Vercel, `KW_LOCAL=0`) fails (or give `KW_KERNEL` and
   `KW_DISTROS`, `KW_LOCAL=1` or a matching `KW_KERNEL_RELEASE`). A
   release changes a deployed page only once the page is rebuilt.
+- **Kernel catalog and chooser** (`vendor/kernels/<id>/`): each entry has
+  `meta.json` (`{ id, label, status, note, defaultDistro }`),
+  `bundle/unkernel.wasm` (with the SMP patch section if any),
+  `distro/*.{erofs,ext4}` and optional `distro/distros.json`. `loadCatalog()`
+  in `web/scripts/kernel-plugin.ts` exports it as `kernelCatalog`; a dev
+  server serves `/kernels/<id>/...` (`splitBase`, `serveKernels`), a build
+  splits the bundle and copies the images to `/kernels/<id>/...`
+  (`unkernel:distro-images` in `vite.config.ts`). `entry.ts` shows
+  `chooser.ts` when `kernelCatalog.length > 1` and no `?kernel=`/saved
+  choice exists, or with `?choose=1`; `?boot=1` skips it. The choice is
+  saved in localStorage `kw.kernel`; the chooser reloads with
+  `?kernel=<id>&distro=<name>`. `config.ts` picks the selected kernel's
+  UP/SMP URLs, distro list and default; a single-kernel build (no catalog)
+  behaves as before.
+  In production `.github/workflows/pages.yml` stages the catalog (building
+  with `KW_LOCAL=1`): **Linux 7.3.8** (stable; upstream release bundle and
+  Alpine/Debian erofs, plus LibreELEC from fork `libreelec-v0.1`; default
+  `debian`), **Linux 6.18.70** (experimental; fork `linux6-v0.1` bundle,
+  Alpine erofs and distros.json, Debian and LibreELEC copied from upstream,
+  optional Tiny Core 17.0 erofs from fork `tinycore-v0.1`; default
+  `alpine`), **Linux 5.15.227** (experimental; fork `linux5-v0.1` bundle,
+  Alpine erofs and distros.json; staged only if all three download; default
+  `alpine`) and **Linux 3.18.140** (experimental; fork `linux3-v0.1`
+  bundle, Alpine ext4 and distros.json; staged only if all three download;
+  default `alpine`). Optional entries are omitted with a warning when their
+  assets are unavailable. `vendor/kernels/` can also be staged locally for
+  dev.
 - The kernel's URLs (`virtual:unkernel-kernel`'s `kernelUrl` and
   `kernelSmpUrl`, which `src/sdk.ts` exports): `baseSplit()` takes the
   SMP patch section off the bundle: the UP kernel is the bundle without it
@@ -197,11 +231,12 @@ deploying the page needs no kernel toolchain.
   compressed); only a load with several CPUs fetches the SMP one (Several
   CPUs, below).
 - The images' URLs and caching, with `virtual:unkernel-kernel`'s
-  `distros` list (`{ name, url, size, imageId? }`, debian first;
-  `imageId` where `distros.json` gives it, else the page reads it from
-  `/run/kw-base`):
+  `distros` list (`{ name, url, size, imageId? }`; debian first in a
+  single-kernel build; `imageId` where `distros.json` gives it, else the
+  page reads it from `/run/kw-base`):
   - A build names each image by its content,
-    `/distros/<name>-<16 hex digits of its sha256>.erofs`, and copies it
+    `/distros/<name>-<16 hex digits of its sha256>.<ext>` (`.erofs` or
+    `.ext4`), and copies it
     (a real file with the source's mtime; never anything else from its
     directory, whose tar and ext4 files are 100 MB and more) into the
     output's `public/distros/` (`.output/public/distros/`, on Vercel
@@ -226,7 +261,7 @@ deploying the page needs no kernel toolchain.
     sets the immutable Cache-Control, so a 404 from the function is never
     cached. Checked 2026-11-19 in the build output only, not on a
     deployment.
-  - The dev server answers `/distros/<name>.erofs` itself (the
+  - The dev server answers `/distros/<name>.erofs` or `.ext4` itself (the
     `unkernel:kernel` plugin's middleware, `scripts/kernel-plugin.ts`; Nitro's dev handler answers
     public files br-compressed, in full and without Range support) from
     the files the list names, wherever they are. A local image is rebuilt
@@ -267,6 +302,9 @@ deploying the page needs no kernel toolchain.
     must carry the same strong ETag, be cacheable (never `no-store`) and
     not be content-encoded (a 200's Content-Length is checked against the
     image's size).
+  - Catalog images are served under `/kernels/<id>/distro/<name>` in dev
+    (`serveKernels()`, with the same Range, ETag and isolation rules) and
+    copied to `/kernels/<id>/distro/<servedName>` in a build.
   - The dev middleware and the Node handler share `web/server/range.ts`:
     no compression, 200 for a request without Range, 206 with
     Content-Range for one range (a malformed or multi-range header gets
@@ -1107,8 +1145,9 @@ deploying the page needs no kernel toolchain.
 ## Guest GL
 
 The Guest GL option (`?gl=`, the `#opt-gl` box in Settings' Display and
-sound; on by default on Debian where the display is: `?gl=0` turns it off, `?display=0` too
-unless `?gl=1`; config.ts `glDefault()`, saved only where it differs)
+sound; on by default on Debian and LibreELEC where the display is: `?gl=0`
+turns it off, `?display=0` too unless `?gl=1`; config.ts `glDefault()`,
+saved only where it differs)
 boots with the SDK's `createKernel({ gl: true, gpu: true })` (js.md, Guest
 GL, virtio-gpu 3D; gl.md, The DRM path): the guest's Mesa renders through
 virglrenderer compiled to wasm on a WebGL2 context of the page's thread (in
@@ -1124,8 +1163,9 @@ only) loads it before the boot (`gl: { eager: true }`). `?gpu=0` (this
 load's URL only, like `?glwait=`; also `?display=0`) leaves the device
 out, so the guest has the vtest link alone, for comparison.
 
-- Only on Debian (`GL_DISTROS`, config.ts: Alpine's Mesa has no virgl
-  driver) and only where `glBlocker()` passes: the page's build has the
+- Only on Debian and LibreELEC (`GL_DISTROS`, config.ts: Alpine's Mesa has
+  no virgl driver and Tiny Core has no Mesa; LibreELEC carries the pinned
+  Debian Mesa overlay) and only where `glBlocker()` passes: the page's build has the
   renderer (`glUrl`, above) and the page's thread has `OffscreenCanvas` and
   `WebGL2RenderingContext`. Otherwise the box is unticked and disabled with
   the reason in its note (it follows the Distro radios as chosen), its
@@ -1540,7 +1580,7 @@ page boots with `createKernel({ shm: true })` (kwshm; js.md, shm) and
 GL; a resume keeps the saved kernel's command line) and, once the kernel
 runs, listens on vsock port 1023 (`WAYLAND_PORT`). Wayland is always
 there in a Debian guest (its image carries the relay, kernel/guest.md;
-Alpine and the base shell have none, so nothing starts and `wland` says
+Alpine, LibreELEC, Tiny Core and the base shell have none, so nothing starts and `wland` says
 why; with a relay that has `--link-on-demand`: wland after the pinned
 release, below): with `kw.wayland=1` the kw layer's rc starts the relay
 `/usr/lib/kw/wlandr --link vsock:2:1023 --buffers kwshm --link-on-demand`
@@ -2773,8 +2813,12 @@ installs come from the data disk on later tours. `KW.showcase` has
   Elsewhere, `NITRO_PRESET=vercel pnpm build:web` produces the same for
   `vercel deploy --prebuilt`. Vercel's build sets `VERCEL`, so it takes
   the newest release: deploy only after a release with this layout
-  (unkernel.wasm, distros.json, the images) exists. The images are about
-  77 MB of static files (alpine 4.0, debian 72.6 MB).
+  (unkernel.wasm, distros.json, the images) exists. The deployed GitHub
+  Pages workflow (`.github/workflows/pages.yml`) instead builds with
+  `KW_LOCAL=1` from staged release and fork assets and the multi-kernel
+  catalog. The images are static files in the output (Alpine, Debian,
+  LibreELEC, Tiny Core; Debian is the largest, about 73 MB, and the
+  catalog adds the other kernel lines' images).
 - A LAN `http://` page is not a secure context: no clipboard API, no
   `deviceMemory`, no Web Locks, and no cross-origin isolation. It still
   works.

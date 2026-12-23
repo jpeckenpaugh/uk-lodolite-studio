@@ -2,9 +2,9 @@
 
 The design, what was measured, how to test, and what is open. It is in
 unkernel: `createKernel({ gl: true })` in a browser (unkernel, below), the
-page's Guest GL option, on by default on Debian (The page, below; web.md,
-Guest GL), and with `gpu: true` too a real `/dev/dri` with 3D (The DRM
-path, below). The renderer loads on the guest's first GL use (Loading on
+page's Guest GL option, on by default on Debian and LibreELEC (The page,
+below; web.md, Guest GL), and with `gpu: true` too a real `/dev/dri` with
+3D (The DRM path, below). The renderer loads on the guest's first GL use (Loading on
 first use, below). All
 work happens on the `webgl` branch (this worktree). Do not change `main`,
 and do not commit until asked.
@@ -621,8 +621,8 @@ GPU). One run each, on the shared host:
 - **Guest** (`kwbox vtest`, kernel/guest.md): the bridge
   built stream-only, in the base's kw layer (in the bundle, so it always
   matches the SDK that speaks its link; 12 KB of the layer's kwbox,
-  RAM-resident for every distro, Alpine included, which cannot use it;
-  67 KB as a program of its own). The SDK starts it
+  RAM-resident for every distro, Alpine and Tiny Core included, which
+  cannot use it; 67 KB as a program of its own). The SDK starts it
   through kwtty as root once the renderer is up (`bridge --link
   vsock:2:1019 --daemon`); it makes `/tmp/.virgl_test` mode 0666 when the
   host sends READY (at once: the renderer is not needed for that), and
@@ -639,7 +639,9 @@ GPU). One run each, on the shared host:
   reconnects within a second and the new host's start of it exits 0.
   Verified on Node with the relay renderer (2026-11-21): eglinfo on virgl
   before the snapshot and after the restore, the same forwarder process.
-- Alpine's Mesa has no virgl driver: Debian only.
+- Alpine's Mesa has no virgl driver and Tiny Core has no Mesa; the page
+  offers Guest GL on Debian and LibreELEC (`GL_DISTROS` in
+  `web/src/config.ts`; LibreELEC carries the pinned Debian Mesa overlay).
 
 ## The DRM path
 
@@ -1094,8 +1096,9 @@ kept contexts and two renewals against fake renderers.
 
 ## The page
 
-Guest GL (Settings > Display and sound; on by default on Debian where the display
-is, `?gl=0` off; web.md, Guest GL) boots with `gl: true` and `gpu: true`,
+Guest GL (Settings > Display and sound; on by default on Debian and
+LibreELEC where the display is, `?gl=0` off; web.md, Guest GL) boots with
+`gl: true` and `gpu: true`,
 where the page's build has the renderer and the page's thread has WebGL2;
 otherwise the option is disabled with the reason. `?gpu=0` (this load
 only; also `?display=0`) leaves the device out: the vtest link alone, for

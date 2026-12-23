@@ -1,21 +1,42 @@
 Welcome to unkernel
 ===================
 
-This is a Linux 7.3 kernel compiled to WebAssembly, running in a web
+This is a Linux kernel compiled to WebAssembly, running in a web
 page or in Node.js on your machine; nothing runs on a server. The kernel
 is native wasm, and the programs are unmodified aarch64 Linux binaries,
 run by kwemu, an aarch64 CPU that is linked into the kernel.
 
 User space is @NAME@ (@USERLAND@).
+@if libreelec
+Sessions run as root; this image has no "user" account and its sudo is a stub.
+@end
+@if alpine
 You are "user", and this is your home directory. sudo works without a
 password: "sudo -i" gives a root shell.
+@end
+@if debian
+You are "user", and this is your home directory. sudo works without a
+password: "sudo -i" gives a root shell.
+@end
+@if tinycore
+You are "user", and this is your home directory. sudo works without a
+password: "sudo -i" gives a root shell.
+@end
 
 Things to try
 -------------
 
   @PKG@ htop
-                    Install packages from @MIRROR@ mirrors. Typed
-                    in a shell it runs through sudo for you.
+                    Install packages from @MIRROR@ mirrors.
+@if alpine
+                    Typed in a shell it runs through sudo for you.
+@end
+@if debian
+                    Typed in a shell it runs through sudo for you.
+@end
+@if tinycore
+                    Run it as user: tce-load refuses root.
+@end
 @if alpine
   htop              Or just type the command: if it is missing, the
                     package that provides it is installed for you
@@ -27,9 +48,11 @@ Things to try
                     (@AUTO@=0 turns that off).
 @end
 @if tinycore
-  htop              Or just type the command: if it is missing, its tcz
-                    extension is installed for you
-                    (@AUTO@=0 turns that off).
+  htop              Or just type the command in interactive bash: if it is
+                    missing, its tcz extension is installed for you
+                    (@AUTO@=0 turns that off). Extensions live in /data/tce
+                    with a data disk, else /tmp/tce; the mirror is HTTP
+                    (HTTPS needs openssl and ca-certificates).
 @end
   claude, opencode, fx, node, bun, uv
                     Installed into ~/.local/bin the first time you run
@@ -72,8 +95,8 @@ reboot; without one they live in memory until power-off. If a change
 stops the system from booting, that boot runs in safe mode instead:
 your changes stay on the data disk in /data/distros/@DISTRO@/upper,
 where you can fix them, and every boot tries them again ("kw-overlay
-status" says more, "sudo kw-overlay discard" sets them aside and starts
-over from the image).
+status" says more; "kw-overlay discard" sets them aside and starts over
+from the image, through sudo where the image uses it).
 
 On the web page
 ---------------

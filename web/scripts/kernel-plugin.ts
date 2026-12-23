@@ -36,7 +36,7 @@ import type { Plugin } from "vite";
 import { distroReply } from "../server/range.ts";
 import { GL_FILES, VK_FILE, baseSplit, pageSource, rescanImages, scanImages, servedName, splitBase, type PageImage } from "./kernel.ts";
 
-/** vendor/kernels/<id>/: optional multi-kernel catalog for the local chooser (dev server only). */
+/** vendor/kernels/<id>/: multi-kernel catalog (dev server and builds; pages.yml stages it in production). */
 const CATALOG_DIR = path.resolve(import.meta.dirname, "../../vendor/kernels");
 
 /** CatalogDistro label */

@@ -1,15 +1,19 @@
 # AGENTS.md
 
-unkernel runs Linux 7.3, compiled to a single wasm module (`arch/wasm` with an
-MMU), in Node 24 or a browser with JSPI. User space is unmodified aarch64
+unkernel runs Linux, compiled to a single wasm module (`arch/wasm` with an
+MMU), in Node 24 or a browser with JSPI. Main's `kernel/build.sh` defaults
+to Linux 5.15.227 and `KERNEL_SERIES=3.18` selects 3.18.140; Linux 7.3.8
+(stable) and 6.18.70 (experimental) are release-catalog/branch lines
+(kernel/README.md). User space is unmodified aarch64
 Linux ELF (ARMv8.0-A with FP, AdvSIMD and the crypto, CRC32, LSE, JSCVT
 and dot product extensions; a64/isa.md), run by kwemu, a software CPU in Zig
 linked into the kernel: the AArch64 front end (src/a64: a reference interpreter, a
 decoded-op tier and a wasm JIT) on an ISA-neutral MMU, block cache and JIT
-core (src/emu). Its contract with the kernel is `include/kw_emu.h` (ABI 6).
+core (src/emu). Its contract with the kernel is `include/kw_emu.h` (ABI 7).
 The kernel bundle (`unkernel.wasm`) carries a small base initramfs that
-boots a distro image (Alpine or Debian, read-only erofs, attached as a disk)
-under an overlay root, or the base shell without one. README.md is the overview,
+boots a distro image (Alpine, Debian, LibreELEC or Tiny Core; read-only
+erofs or ext4, attached as a disk; Linux 3.18 is Alpine ext4 only) under an
+overlay root, or the base shell without one. README.md is the overview,
 kernel/README.md maps the kernel directory and its build steps, and
 guest/README.md the guest side (base initramfs, distro images, guest
 programs).
@@ -76,7 +80,10 @@ These cut across areas; each area file lists its own invariants.
   `distros.json`); guest/README.md.
 - **Page**: kernel and guest changes reach the deployed page with the next
   release (`.github/workflows/release.yml`, which the maintainer runs
-  by hand; web.md).
+  by hand; web.md). The deployed page's multi-kernel "Choose a machine"
+  catalog is staged by `.github/workflows/pages.yml` (7.3 stable; 6.18,
+  5.15 and 3.18 experimental) and read by `web/src/entry.ts`/`chooser.ts`;
+  `?choose=1`, `?kernel=<id>`, `?boot=1` (web.md).
 
 ## Conventions
 

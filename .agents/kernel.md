@@ -10,18 +10,23 @@ break. Longer topics are in `.agents/kernel/`:
 | [kernel/devices.md](kernel/devices.md) | console, kwblk, kwnet, kwfb, kwinput, kwsnd, kwcam, kwvsock, kwshm, kwvirtio and virtio-gpu, kwserial, kwbt, kwusb, 9p |
 | [kernel/config.md](kernel/config.md) | `kw_defconfig` rules, what is on and off, measured options |
 | [kernel/tests.md](kernel/tests.md) | kwtest and abitest coverage, other checks, debugging |
-| [kernel/guest.md](kernel/guest.md) | the base initramfs and its shell, the kw layer, the Alpine and Debian images, guest tools and shims |
+| [kernel/guest.md](kernel/guest.md) | the base initramfs and its shell, the kw layer, the Alpine, Debian, LibreELEC and Tiny Core images, guest tools and shims |
 
 ## Tree and patch workflow
 
-`vendor/src/linux-wasm-kernel` is a git tree on branch `kw-arm64-user`:
-base `5c986616994` (Linux v7.3.8 from kernel.org) plus one commit per
-patch in `kernel/patches/linux/`, applied in the order of its `series`
-file. On a fresh clone build.sh (`prepare_kernel_tree`) creates the
-branch with `git am` on a shallow fetch (`git fetch --deepen=100` for
-more history; `LINUX_REPO` names where the base comes from); it warns
-when the checked-out HEAD of `KSRC` has another number of commits than
-the series has patches.
+`vendor/src/linux-wasm-kernel` is a git tree on branch `kw-arm64-user`.
+Main's default series is Linux 5.15.227 (`9bdc23a21e3`), base from
+kernel.org plus one commit per patch in `kernel/patches/linux/` (75),
+applied in the order of its `series` file. `KERNEL_SERIES=3.18` selects
+Linux 3.18.140 (`d212db1ffd40`) and `kernel/patches/linux-3.18/`
+([LINUX3.18.md](../kernel/LINUX3.18.md)); Linux 7.3.8 (stable) and
+6.18.70 (experimental, `l6/integration`) are other release-catalog/branch
+lines not built by main's selector ([LINUX6.md](../kernel/LINUX6.md)).
+On a fresh clone build.sh (`prepare_kernel_tree`) creates the branch with
+`git am` on a shallow fetch (`git fetch --deepen=100` for more history;
+`LINUX_REPO` names where the base comes from); it warns when the
+checked-out HEAD of `KSRC` has another number of commits than the series
+has patches.
 
 `arch/wasm` grew from Joel Severin's linux-wasm series (`joelseverin/linux`,
 branch `wasm-7.0`); nothing is fetched from that fork. The first two
@@ -38,7 +43,7 @@ so new commits are too).
 ```sh
 cd vendor/src/linux-wasm-kernel
 git commit -a          # a new patch, or `git commit --fixup X` and then
-                       # GIT_SEQUENCE_EDITOR=: git -c rebase.updateRefs=false rebase -i --autosquash 5c986616994
+                       # GIT_SEQUENCE_EDITOR=: git -c rebase.updateRefs=false rebase -i --autosquash 9bdc23a21e3dd189f7352bc41f3c7f225a21ec07
 cd ../../..
 kernel/build.sh kernel
 kernel/build.sh patches  # kernel/tools/export-patches.sh: the patches and series
@@ -77,8 +82,10 @@ kernel/build.sh patches  # kernel/tools/export-patches.sh: the patches and serie
   diff options fixed whatever the git config says. Rewording a subject
   renames its file. `export-patches.sh --check TREE BASE..HEAD DIR` exits
   1 when DIR is not the export.
-- To check that the series applies to a clean base:
-  `git -C vendor/src/linux-wasm-kernel worktree add /path/x 5c986616994 && git -C /path/x am $(sed "s|^|$PWD/kernel/patches/linux/|" kernel/patches/linux/series)`,
+- To check that the series applies to a clean base (5.15 default shown;
+  use `d212db1ffd40` and `kernel/patches/linux-3.18/` with
+  `KERNEL_SERIES=3.18`):
+  `git -C vendor/src/linux-wasm-kernel worktree add /path/x 9bdc23a21e3dd189f7352bc41f3c7f225a21ec07 && git -C /path/x am $(sed "s|^|$PWD/kernel/patches/linux/|" kernel/patches/linux/series)`,
   built with `KSRC=/path/x KOUT=vendor/build/kernel-x kernel/build.sh kernel`.
 - Kbuild runs the toolchain through
   `kernel/tools/fake-llvm/llvm-wrapper.py` (`LLVM=` is the wrapper,
@@ -514,8 +521,9 @@ the quick loop and never builds SMP.
   `kernel/tools/fake-llvm`, the zig version and the JIT and stats options)
   and `_TIMESTAMP` (the newest author date on the tree, which a fresh `git
   am` reproduces), unless the environment sets them. The banner reads
-  `Linux version 7.3.8+ (unkernel@unkernel) (clang ..., LLD ...) #<id>
-  [SMP] <date>`. A snapshot is matched to its kernel by `linux_banner`, so
+  `Linux version 5.15.227+ (unkernel@unkernel) (clang ..., LLD ...) #<id>
+  [SMP] <date>` (the series' own release on other lines, e.g. 3.18.140+).
+  A snapshot is matched to its kernel by `linux_banner`, so
   every build whose module may differ needs another banner; a different
   clang or wasm-ld changes it through the compiler line. Libraries given as
   `KWEMU=` or `KWEMU_SMP=` count as built from the checkout's sources.

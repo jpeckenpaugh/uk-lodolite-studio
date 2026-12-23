@@ -1,13 +1,21 @@
-# Linux 6.18.70 backport (experimental branch)
+# Linux 6.18.70 backport (experimental catalog line)
 
-This branch (`l6/integration`) rebases unkernel's wasm kernel stack from Linux
-7.3.8 to **Linux 6.18.70 LTS**. The main branch remains Linux 7.3.8. The first
-guest is **Alpine 3.24.4**; Debian is not built on this branch.
+The `l6/integration` branch rebases unkernel's wasm kernel stack from Linux
+7.3.8 to **Linux 6.18.70 LTS**. It is not built by main's `kernel/build.sh`
+selector (main defaults to 5.15.227 and can select 3.18.140;
+[README.md](README.md)). The 6.18 build's first guest is **Alpine 3.24.4**;
+the deployed catalog also offers the kernel-independent Debian 13 and
+LibreELEC 12 images copied from the upstream release, and optional Tiny
+Core 17.0 from the fork release `tinycore-v0.1`.
 
-Status: Gate G4 passed for Alpine (UP + SMP, Node + localhost). Everything is
-local to the branch; nothing has been pushed upstream.
+Status: Gate G4 passed for Alpine (UP + SMP, Node + localhost). The line is
+distributed as the experimental catalog entry from the fork release
+`linux6-v0.1`, not from main's `release.yml` build.
 
-## What is in the tree
+## What is on the `l6/integration` branch
+
+Main's tree carries the 5.15.227 series in `kernel/patches/linux/` and the
+3.18.140 series in `kernel/patches/linux-3.18/`; on `l6/integration`:
 
 - `kernel/build.sh`: `LINUX_BASE` pinned to Linux 6.18.70
   (`c56bb084258ccdde24e31544c5074b90bf3a530e`); the tree is fetched from
@@ -42,8 +50,8 @@ local to the branch; nothing has been pushed upstream.
   `/run/kw-lower` (including the `/kw/tmp` upper/work tmpfs) and `chroot`s into
   the overlay; 7.x still takes the original pivot path. The expected `EINVAL`
   is hidden.
-- ABI 7 (`include/kw_emu.h`), kwemu (`src/`), the JS SDK, and the 7.3 build on
-  main are unchanged.
+- ABI 7 (`include/kw_emu.h`), kwemu (`src/`), the JS SDK, and the 7.3.8
+  release build are unchanged.
 
 ## Build
 
@@ -83,27 +91,27 @@ pnpm -C web dev --host 127.0.0.1 --port 8091
 # http://127.0.0.1:8091/?distro=alpine
 ```
 
-## Local kernel/distro chooser (dev server prototype)
+## Catalog entry and chooser
 
-When `vendor/kernels/<id>/` exists, the dev server builds a small catalog and
-the page shows a "Choose a machine" screen on first load:
+The page's multi-kernel "Choose a machine" catalog is built from
+`vendor/kernels/<id>/` in both dev and production builds. Production
+`.github/workflows/pages.yml` stages the 6.18 entry from the fork release
+`linux6-v0.1` (`unkernel-6.18.70.wasm`, `alpine-6.18.70.erofs`,
+`distros-6.18.70.json`), copies the shared Debian and LibreELEC images onto
+it when available, and adds Tiny Core 17.0 from `tinycore-v0.1` when that
+asset downloads. The entry is `experimental` with default distro `alpine`
+(Alpine 3.24, Debian 13, LibreELEC 12 (Kodi), Tiny Core 17.0).
 
-```
-vendor/kernels/<id>/meta.json            { id, label, status, note, defaultDistro }
-vendor/kernels/<id>/bundle/unkernel.wasm base bundle (with SMP patch if any)
-vendor/kernels/<id>/distro/*.erofs       distro images
-vendor/kernels/<id>/distro/distros.json  optional (image ids)
-```
-
-The catalog is virtual (`kernelCatalog` in `web/scripts/kernel-plugin.ts`,
-dev only); `entry.ts` shows `chooser.ts` when no `?kernel=`/saved choice exists
-and then reloads with `?kernel=<id>&distro=<name>`. The choice is remembered in
-`localStorage` (`kw.kernel`); `?choose=1` opens the chooser again, `?boot=1`
-skips it. `config.ts` picks the selected kernel's UP/SMP bundle URLs and
-distro list; a single-kernel build (no catalog) behaves as before.
-
-For this local prototype `vendor/kernels/` has `linux-7.3` (upstream 7.3.8
-bundle + Alpine + Debian) and `linux-6.18` (this backport's bundle + Alpine).
+Each catalog entry has `meta.json` (`{ id, label, status, note,
+defaultDistro }`), `bundle/unkernel.wasm` (with the SMP patch section if
+any), `distro/*.{erofs,ext4}` and optional `distro/distros.json`. The
+catalog is the `kernelCatalog` export from `web/scripts/kernel-plugin.ts`;
+`entry.ts` shows `chooser.ts` on first load when no `?kernel=`/saved choice
+exists (or with `?choose=1`), remembers the choice in `localStorage`
+(`kw.kernel`), and reloads with `?kernel=<id>&distro=<name>`. `?boot=1`
+skips the chooser; `config.ts` picks the selected kernel's UP/SMP bundle
+URLs and distro list. A single-kernel build (no catalog) behaves as before.
+`.agents/web.md` has the production matrix and staging details.
 
 ## Verification (6.18.70)
 
@@ -133,7 +141,9 @@ bundle + Alpine + Debian) and `linux-6.18` (this backport's bundle + Alpine).
   path are not testable with the current config (`CONFIG_HOTPLUG_CPU` absent).
 - `CONFIG_TIME_NS` uses minimal generic-vDSO clocksource stubs; there is no
   user-space vDSO mapping.
-- Debian image/tests are out of scope for this branch's first milestone.
+- Debian image/tests were out of scope for the `l6/integration` first
+  milestone: the 6.18 catalog offers the kernel-independent Debian image
+  copied from upstream, but the 6.18 verification below is Alpine.
 - `test/serial.test.ts` was a test race (fixed); guest device e2e tests need
   the builder container's toolchain paths (`/opt/z`, `/usr/lib/llvm-22`); run
   them there, not on the macOS host.

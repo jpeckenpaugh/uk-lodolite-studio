@@ -6,10 +6,14 @@ What runs inside unkernel: the base initramfs that the kernel bundle
 (`unkernel.wasm`) boots, the distro images it mounts under an overlay root
 (with their index `distros.json`), and the guest programs. The npm package
 carries the bundle; the images are release assets that the SDK's
-`fetchDistro()` and the CLI download (.agents/js.md). Behaviour and
-invariants: `.agents/kernel/guest.md` (the images) and
-`.agents/data-disk.md` (the overlay root on the data disk). `test/guest/`
-is unrelated: kwemu's own test programs.
+`fetchDistro()` and the CLI download (.agents/js.md). Distros are Alpine,
+Debian, LibreELEC and Tiny Core; `release.yml` builds and validates Alpine,
+Debian and LibreELEC, while Tiny Core is currently staged only into the
+Linux 6.18 catalog from the fork release `tinycore-v0.1` (not in the npm
+`fetchDistro()` release assets). Behaviour and invariants:
+`.agents/kernel/guest.md` (the images) and `.agents/data-disk.md` (the
+overlay root on the data disk). `test/guest/` is unrelated: kwemu's own test
+programs.
 
 ```sh
 guest/build.sh base                  # vendor/build/initramfs/base.cpio (+ base-test.cpio)
@@ -26,11 +30,11 @@ kernel/build.sh distro [NAME...]     # the same as guest/build.sh distro
 | --- | --- |
 | `build.sh` | the driver; it finds the distros as `distro/*/build.sh` |
 | `lib/` | bash, sourced only: `env.sh` (paths, `cc_guest`; sources `kernel/tools/env.sh`), `stage.sh` (`distro_unpack`, `install_tree`, `install_common`, `install_user`, `install_readme`), `image.sh` (`distro_images`: the erofs and ext4 images) |
-| `common/` | what every distro image has from a source of its own: `README` (the user's `/home/user/README`, rendered per distro by `install_readme`: `@KEY@` values, `@if DISTRO` ... `@end` blocks) |
+| `common/` | the shared `README` (`guest/common/README`), rendered per distro by `install_readme` (`@KEY@` values, `@if DISTRO` ... `@end` blocks) at `/home/user/README` for images with a `user` account (LibreELEC, root-only, has none) |
 | `tools/` | host tools: `mkcpio.py` (cpio archives), `mktree.py` (an image's tar stream and id), `erofs-utils.sh` (pinned mkfs.erofs, with `erofs-utils-patches/`), `erofs-trace.py` (the files a traced boot read), `distros-json.mjs` (the index), `vm-run.ts` (run a command in an image at build time); `pins.sh` (erofs-utils, lz4, zstd) |
 | `src/` | the guest programs in the base's kw layer: `kwtty`, `kw9p`, `kwvsock`, `kwshm`, `kwwasi`, `kwcmd`, `kwhotplug`, linked as one program with `kwbox.c` (`/usr/bin/kwbox`: `kwbox TOOL ARGS`); `glimmer`, which every distro image gets (`install_common`, `lib/stage.sh`); `src/test/`: `kwtest`, `kwbench`, `abitest` (base-test.cpio) |
 | `base/` | `build.sh`, `pins.sh` (static busybox), `initramfs/` (the cpio root: `/init`, the base shell), `rootfs/` (the kw layer, `/kw/layer`: on top of every distro's root; `build.sh` adds guest Vulkan's ICD to it from `vk/icd/build.sh`: `/usr/lib/kw/libvulkan_kw.so` and `/usr/share/vulkan/icd.d/kw_icd.json`) |
-| `distro/NAME/` | `build.sh`, `pins.sh`, `rootfs/` (files added to the image); Debian: `tools/` (apt-lz4); LibreELEC: SYSTEM SquashFS from its disk image and a pinned Debian Mesa overlay (unsquashfs, dpkg-deb) |
+| `distro/NAME/` | `build.sh`, `pins.sh`, `rootfs/` (files added to the image), `boot-files` (the traced boot reads; Debian also has `warm-files`); Debian: `tools/` (apt-lz4); LibreELEC: SYSTEM SquashFS from its disk image plus a pinned Debian 12 Mesa 25.0.7/glvnd virgl overlay (30 debs; host `unsquashfs`, `dpkg-deb`), no systemd/udev daemon/RPi modules/firmware/GPIO, custom `kw-init`, root-only sessions (no `user` account, sudo stub); Tiny Core: piCore64 17.0 rootfs cpio from the FAT32 partition of its disk image (host `python3`, `zstd`; `unsquashfs` for the baked bash/readline/ncurses tczs), glibc 2.42, BusyBox 1.36.1 plus baked GNU Bash 5.3, no GUI/X, custom `kw-init`, user `user` uid 1000 with native `tc` kept, TCE dir `/data/tce` with a data disk else `/tmp/tce`, command-not-found tcz auto-install |
 
 `distros.json` (written by `guest/build.sh distro` and `index`, and
 refreshed by `kernel/build.sh base`, `kernel`, `smp`, `lower` and
@@ -39,7 +43,7 @@ refreshed by `kernel/build.sh base`, `kernel`, `smp`, `lower` and
 release publishes it with the images and the bundle:
 
 ```json
-{ "abi": 6, "base": "base-<hash>",
+{ "abi": 7, "base": "base-<hash>",
   "distros": [{ "name": "alpine", "file": "alpine.erofs", "size": 4317184, "sha256": "<hex>", "image": "alpine-3.24.4-<hash>" }] }
 ```
 
@@ -100,12 +104,22 @@ base's cpio files and, with `kernel/build.sh base`, `unkernel.wasm`; not
 copied to `web/kernel/`), `KW_DISTRO_OUT` (images and staging trees),
 `KW_DISTRO_FORMATS` (`erofs ext4`), `KW_EROFS_COMPRESS`, `KW_EROFS_OPTS`,
 `KW_EXT4_SLACK`, `KW_RELEASE=1` (base.cpio without the test programs),
-`NAME_TARBALL=file` (another upstream tarball), `KW_DEBIAN_APT_CACHE=0`,
-`KW_DISTRO_HINT=0` (no distro header, no boot layout), `KW_DISTRO_TRACE=1`
-(boot the image here and record `distro/NAME/boot-files` again: what a
-boot reads, laid out first in the erofs image; and `warm-files`, where the
-distro has a warm set), `KW_PREFETCH_WHOLE_MAX`. A build beside the
-main outputs:
+`NAME_TARBALL=file` (another upstream tarball or disk image: `ALPINE_TARBALL`,
+`DEBIAN_TARBALL`, `LIBREELEC_TARBALL`, `TINYCORE_TARBALL`),
+`KW_DEBIAN_APT_CACHE=0`, `KW_DISTRO_HINT=0` (no distro header, no boot
+layout), `KW_DISTRO_TRACE=1` (boot the image here and record
+`distro/NAME/boot-files` again: what a boot reads, laid out first in the
+erofs image; and `warm-files`, where the distro has a warm set),
+`KW_PREFETCH_WHOLE_MAX`. `KW_DISTRO_FORMATS=ext4` builds only the ext4
+images (required for Linux 3.18's Alpine image).
+
+Pins live in `guest/**/pins.sh` (`guest/tools/pins.sh`: erofs-utils, lz4,
+zstd; each `distro/NAME/pins.sh`: its upstream image/tarball and packages,
+e.g. LibreELEC's 30 Mesa/glvnd debs, Tiny Core's rootfs/tczs/provides.db).
+Host tools: `python3`, `mke2fs`/`debugfs`/`e2fsck` (e2fsprogs), `node`
+(for traced boots and the Alpine/Debian package steps), `zstd`, `unsquashfs`
+(squashfs-tools) and `dpkg-deb` (dpkg); `setup.sh` checks them. A build
+beside the main outputs:
 
 ```sh
 KW_BASE_OUT=/tmp/b kernel/build.sh base
@@ -119,32 +133,44 @@ UNKERNEL_TEST_KERNEL=/tmp/b/unkernel.wasm UNKERNEL_TEST_DISTRO_DIR=/tmp/d pnpm t
 
 1. `distro/NAME/pins.sh`: `NAME_VERSION`, `NAME_URL`, `NAME_SHA256`,
    `NAME_TARBALL_NAME` (NAME upper-case), the upstream arm64 root file
-   system (a tarball, or a disk image whose SquashFS LibreELEC unpacks)
-   (`[a-z0-9]+` for the name).
+   system and `*_TARBALL=file` override (`[a-z0-9]+` for the name). The
+   upstream may be a tarball (Alpine, Debian) or a disk image that the
+   build extracts itself: LibreELEC takes the SYSTEM SquashFS from its
+   gzipped image and a pinned Debian Mesa/glvnd overlay; Tiny Core takes
+   the rootfs cpio from the FAT32 partition of its piCore64 image and pins
+   its bash/readline/ncurses tczs and `provides.db.gz`.
 2. `distro/NAME/build.sh` (executable): source `lib/env.sh`, `lib/stage.sh`,
-   `lib/image.sh` and the pins; `distro_unpack NAME VAR` (the tree in
-   `$stage`, `/usr/lib/kw-distro` written; LibreELEC extracts its SquashFS
-   and pins a Mesa overlay); `install_tree
-   "$guest/distro/NAME/rootfs" "$stage"`; end with `distro_images NAME
-   "$stage" "$NAME_TARBALL" "NAME-$NAME_VERSION"`, which writes
-   `/usr/lib/kw-image` and prints the image id last. It gets `KW_DISTRO`
-   and `KW_DISTRO_DIR` from the driver.
+   `lib/image.sh` and the pins. `distro_unpack NAME VAR` handles a tarball
+   (the tree in `$stage`, `/usr/lib/kw-distro` written); a disk-image distro
+   extracts its own tree and writes `/usr/lib/kw-distro`. Then `install_tree
+   "$guest/distro/NAME/rootfs" "$stage"` and `install_common "$stage"`; end
+   with `distro_images NAME "$stage" "$UPSTREAM" "NAME-$NAME_VERSION"
+   [--owner ...]`, which writes `/usr/lib/kw-image` and prints the image id
+   last. `UPSTREAM` is the tarball for tarball distros; LibreELEC and Tiny
+   Core pass a metadata-only tar of the final tree so `mktree.py` can take
+   owners/modes/mtimes. It gets `KW_DISTRO` and `KW_DISTRO_DIR` from the
+   driver.
 3. `distro/NAME/rootfs/`: at least an executable `/sbin/init` (or what it
    links to), or `/usr/local/sbin/kw-init`, which the base execs first
-   (where a package manager may replace `/sbin/init`: Debian). The base has mounted `/dev`, `/proc`, `/sys`, `/run`, `/tmp`
-   and `/data`; init runs `/usr/lib/kw/rc`, `/usr/lib/kw/welcome` and
-   `/usr/lib/kw/net`, keeps `/usr/bin/kwbox tty login` on hvc0 (the console's
-   shell, as the image's user) and `/usr/bin/kwbox tty serve` running, and at
-   poweroff stops every process and runs `/usr/lib/kw/shutdown` before
-   reboot(2) (Debian's `kw-init` is a small example; `poweroff` must work
-   for the user, through `sudo -n`). The build gives the image sudo (or a
-   `sudo` command) without a password for the user, `install_user` (the
-   account, in the distro's audio, video and input groups) and
-   `install_readme` (its values for `guest/common/README`), passes
-   `"${user_owner[@]}"` to `distro_images`, and makes the distro's
-   interactive non-login shells source `/usr/lib/kw/shrc`. The image must
-   not carry the kw layer's files.
+   (where a package manager may replace `/sbin/init`: Debian; also custom
+   inits in LibreELEC and Tiny Core). The base has mounted `/dev`, `/proc`,
+   `/sys`, `/run`, `/tmp` and `/data`; init runs `/usr/lib/kw/rc`,
+   `/usr/lib/kw/welcome` and `/usr/lib/kw/net`, keeps `/usr/bin/kwbox tty
+   login` on hvc0 (the console's shell, as the image's user) and `/usr/bin/kwbox
+   tty serve` running, and at poweroff stops every process and runs
+   `/usr/lib/kw/shutdown` before reboot(2) (Debian's `kw-init` is a small
+   example; `poweroff` must work for the user, through `sudo -n`). Images
+   with a `user` account (Alpine, Debian, Tiny Core) use `install_user` (uid
+   1000, in the distro's audio, video and input groups), passwordless sudo
+   (or doas as `sudo`), `install_readme`, and pass `"${user_owner[@]}"` to
+   `distro_images`; LibreELEC has no `user` (root-only sessions, a `sudo`
+   stub that exits 1) and skips both. Interactive non-login shells source
+   `/usr/lib/kw/shrc`. The image must not carry the kw layer's files.
 4. `guest/build.sh distro NAME`, then boot it with `node js/cli.ts --distro
-   NAME`; `test/distro.test.ts` lists the distros it runs. Once a release
-   carries it (distros.json lists every image built), `fetchDistro("NAME")`
-   and `npx unkernel --distro NAME` find it.
+   NAME`; `test/distro.test.ts` loops only Alpine and Debian (LibreELEC and
+   Tiny Core are not covered there). `release.yml` validates
+   `alpine,debian,libreelec`; Tiny Core is not built or checked by
+   `release.yml` and is not in the npm `fetchDistro()` release assets (its
+   image comes from the fork release staged by `pages.yml` for Linux 6.18).
+   Once a release carries it (distros.json lists every image built),
+   `fetchDistro("NAME")` and `npx unkernel --distro NAME` find it.

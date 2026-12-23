@@ -6,7 +6,7 @@ icon: ph:info-duotone
 
 > A real Linux kernel, compiled to WebAssembly. It boots to a shell in less than a second.
 
-unkernel is Linux 7.x built as a single wasm module with a real MMU. The kernel (syscalls, scheduler, memory management, ext4, TCP/IP) is compiled code, not emulated, so programs get Linux's own behavior down to the edge cases. Only user programs are emulated: unmodified aarch64 (arm64) Linux binaries, so Alpine and Debian packages run as they are.
+unkernel is a real Linux kernel compiled as a single wasm module with a real MMU. The source builds Linux 5.15.227 by default (3.18.140 with `KERNEL_SERIES=3.18`); the page's catalog offers Linux 7.3.8 (stable), 6.18.70, 5.15.227 and 3.18.140 (experimental). The kernel (syscalls, scheduler, memory management, ext4, TCP/IP) is compiled code, not emulated, so programs get Linux's own behavior down to the edge cases. Only user programs are emulated: unmodified aarch64 (arm64) Linux binaries, so Alpine, Debian and Tiny Core packages and LibreELEC's Kodi run as they are.
 
 Open a page and you have a Linux machine with a shell, a package manager, a persistent disk, internet access, and a screen with sound. It runs entirely on your device, with nothing to install and no server, and every layer is open source.
 
@@ -21,7 +21,9 @@ Open a page and you have a Linux machine with a shell, a package manager, a pers
   icon: ph:browser-duotone
   to: https://unkernel.dev/
   ---
-  Open **unkernel.dev**: a desktop with a shell, after a download of about 10 MB.
+  Open **unkernel.dev**: pick a kernel and distro (Linux 7.3.8 stable or
+  6.18/5.15/3.18 experimental), then a desktop appears after a download of
+  about 10 MB. See [Distros and kernels](/sdk/distros).
   ::
 
   ::card
@@ -108,7 +110,7 @@ Thanks to:
 - [linux-wasm](https://github.com/joelseverin/linux-wasm) by Joel Severin, for the `arch/wasm` port this kernel grew from, the wasm-ld linker-script patches and the Kbuild toolchain wrapper.
 - [iSH](https://github.com/ish-app/ish) and [v86](https://github.com/copy/v86), for showing how to build a fast user-mode emulator and a wasm JIT.
 - [virglrenderer](https://gitlab.freedesktop.org/virgl/virglrenderer) and [Mesa](https://mesa3d.org/), for guest GL: Mesa's virgl driver in the guest, and virglrenderer compiled to wasm with [Emscripten](https://emscripten.org/), rendering on WebGL2 in the page.
-- [Alpine Linux](https://alpinelinux.org/) and [Debian](https://www.debian.org/), the distributions it boots, packed with [erofs-utils](https://git.kernel.org/pub/scm/linux/kernel/git/xiang/erofs-utils.git), [LZ4](https://github.com/lz4/lz4) and [Zstandard](https://github.com/facebook/zstd).
+- [Alpine Linux](https://alpinelinux.org/), [Debian](https://www.debian.org/), [LibreELEC](https://libreelec.tv/) and [Tiny Core Linux](http://www.tinycorelinux.net/) (piCore64), the distributions it boots, packed with [erofs-utils](https://git.kernel.org/pub/scm/linux/kernel/git/xiang/erofs-utils.git), [LZ4](https://github.com/lz4/lz4) and [Zstandard](https://github.com/facebook/zstd).
 - [wland](https://github.com/pithings/wland), the Wayland compositor that brings the guest's windows to the page, and [wterm](https://wterm.dev/), the page's terminals.
 - [Zig](https://ziglang.org/), [LLVM](https://llvm.org/) and [Binaryen](https://github.com/WebAssembly/binaryen), which build it; [React](https://react.dev/), [Tailwind CSS](https://tailwindcss.com/), [Vite](https://vite.dev/), [Nitro](https://nitro.build/) and the [Geist](https://vercel.com/font) fonts, which make the page.
 - [Wisp](https://github.com/MercuryWorkshop/wisp-protocol), the protocol behind the guest's network in the browser.

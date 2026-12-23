@@ -1,13 +1,17 @@
-# Linux 5.15.227 port (`feat/linux-5.15`)
+# Linux 5.15.227 port
 
-This branch adapts unkernel's wasm kernel stack from Linux 6.18.70 to
-**Linux 5.15.227 LTS**. The emulated aarch64 user mode contract
-(`include/kw_emu.h`), kwemu (`src/`), the JS SDK and the main 7.3.8 build are
-unchanged.
+This is main's default kernel series: `kernel/build.sh` builds **Linux
+5.15.227 LTS** unless `KERNEL_SERIES=3.18` selects the 3.18.140 port
+([LINUX3.18.md](LINUX3.18.md)). Linux 7.3.8 (stable) and 6.18.70
+(experimental; [LINUX6.md](LINUX6.md)) are other release-catalog/branch
+kernel lines, not selected by main's `build.sh`. The emulated aarch64 user
+mode contract (`include/kw_emu.h`, ABI 7), kwemu (`src/`), the JS SDK and
+the other kernel lines are unchanged.
 
 ## Base and series
 
-- `kernel/build.sh`: `LINUX_BASE` is pinned to upstream Linux 5.15.227
+- `kernel/build.sh`: default `KERNEL_SERIES=5.15`; `LINUX_BASE` is pinned
+  to upstream Linux 5.15.227
   (`9bdc23a21e3dd189f7352bc41f3c7f225a21ec07`).
 - `kernel/patches/linux/`: 75 patches, exported from the adapted 5.15 tree
   (`kernel/build.sh patches`). They apply cleanly to the exact v5.15.227 base
@@ -55,14 +59,14 @@ unchanged.
   pinning APIs (`memfd_pin_folios()`, `unpin_folios()`,
   `folio_mark_dirty_lock()`), not present in 5.15.
 - `CONFIG_BPF_CGDEV_ONLY` (bpf(2) device filter without full BPF) is not
-  adapted; `CONFIG_BPF_SYSCALL` remains off on this branch.
+  adapted; `CONFIG_BPF_SYSCALL` remains off with 5.15.
 - Dropped 6.18-era patches: fuse readdir flat-vma limit (5.15 already uses one
   page), bpf arena flat-vmalloc, mm folio_ref_add optimization, 9p
   metatimeout, sched/deadline deadline-server setup, `NET_DEVMEM` config
   switch, drm/virtio damage-clip optimizations and lib/crc wasm slicing.
 - The repo-built `alpine.erofs` uses zstd compression plus erofs
-  fragments/dedupe/compressed-config features that 5.15 erofs lacks. On this
-  branch use the 5.15-compatible LZ4 image described below; Alpine 3.24.4
+  fragments/dedupe/compressed-config features that 5.15 erofs lacks. With
+  5.15 use the 5.15-compatible LZ4 image described below; Alpine 3.24.4
   **ext4** also boots directly.
 
 ## 5.15-compatible Alpine 3.24.4 image
@@ -92,6 +96,16 @@ Staging artifacts:
 - `vendor/dev515/alpine-5.15.erofs`: 5,664,768 bytes, image id
   `alpine-3.24.4-054ffdab2665bef6`, sha256
   `bf17e05d9588acd3f2f080b3d5351c147c3f9df1a6d914c2a9d3b7e2a24e5660`.
+
+## Catalog availability
+
+Linux 5.15.227 is the **experimental** entry in the page's "Choose a
+machine" catalog. `.github/workflows/pages.yml` stages it from the fork
+release `linux5-v0.1` (`unkernel-5.15.227.wasm`,
+`alpine-5.15.227.erofs`, `distros-5.15.227.json`), with default distro
+`alpine`; the entry is omitted with a warning unless all three assets
+download. Only Alpine 3.24 is offered on 5.15 (no Debian, LibreELEC or
+Tiny Core).
 
 ## Verified locally
 

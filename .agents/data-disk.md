@@ -81,8 +81,9 @@ template if missing).
   kernel/guest.md) is swapped off first; when it holds more than memory
   has room for, it stays on, and `/data` stays busy: synced, its journal
   replayed at the next mount.
-- Tested by `test/distro.test.ts` on both distros: changes (in the user's
-  home) persist; a
+- Tested by `test/distro.test.ts` on Alpine and Debian (its loop covers only
+  those two; LibreELEC and Tiny Core are not covered): changes (in the
+  user's home) persist; a
   deleted `/bin/sh` falls back with the SAFE MODE line, its repair from
   the safe boot works at the next boot; `kw.root=initramfs`; discard at
   the next boot and at once; an image id change prints the line once and

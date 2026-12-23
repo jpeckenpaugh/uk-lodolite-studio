@@ -116,11 +116,12 @@
 //                                      and lets it go when the program stops; black frames until
 //                                      then and when refused. A resumed session keeps the camera
 //                                      it was saved with.
-//   ?distro=<name> | ?distro=none     the distro image to boot (default debian, else the first;
+//   ?distro=<name> | ?distro=none     the distro image to boot (default: the selected
+//                                      kernel's defaultDistro, else debian, else the first;
 //                                      an unknown name boots the default and says so; none: no
 //                                      image, the base shell). Its changes to the root
 //                                      live in /data/distros/<name>/ on the data disk.
-//   ?gl=0 | ?gl=1                      guest GL (Debian only; default on where the display is,
+//   ?gl=0 | ?gl=1                      guest GL (Debian and LibreELEC only; default on where the display is,
 //                                      ?display=0 turns it off unless ?gl=1): the guest's Mesa
 //                                      renders through this browser's WebGL2 (virglrenderer
 //                                      compiled to wasm, on the page's thread; the SDK's
@@ -131,7 +132,8 @@
 //                                      the command line, for which the guest's shells set
 //                                      GALLIUM_DRIVER=virpipe and LIBGL_ALWAYS_SOFTWARE=1 (the
 //                                      vtest link) only where there is no /dev/dri render node
-//                                      (kw-gl.sh). Mesa is not in the image: apt-get install it.
+//                                      (kw-gl.sh). Mesa is not in Debian's image: apt-get install it
+//                                      (LibreELEC carries the pinned Debian Mesa overlay).
 //                                      virgl.mjs and virgl.wasm are fetched only on the guest's
 //                                      first GL use (a program asking the device for its
 //                                      capsets, or a vtest client), not at boot; before the boot
@@ -241,7 +243,7 @@ export interface DistroEntry {
 	imageId?: string;
 }
 
-/** One kernel entry of the dev catalog (vendor/kernels; empty in a single-kernel build). */
+/** One kernel entry of the catalog (vendor/kernels; empty in a single-kernel build). */
 export interface KernelCatalogEntry {
 	id: string;
 	label: string;
@@ -715,7 +717,7 @@ export function readConfig(search: string = location.search, saved: Record<strin
 	for (const k of SETTING_NAMES) if (url.has(k)) params.set(k, url.get(k)!);
 	if (params.get("net") === "0") params.set("wisp", "0");
 	params.delete("net");
-	// Kernel catalog (dev chooser): ?kernel=, else the saved choice, else the first entry.
+	// Kernel catalog (chooser; staged by pages.yml in production): ?kernel=, else the saved choice, else the stable or first entry.
 	const wantedKernel = url.get("kernel") ?? savedKernel();
 	const kentry = KERNEL_CATALOG.find((k) => k.id === wantedKernel) ?? KERNEL_CATALOG.find((k) => k.status === "stable") ?? KERNEL_CATALOG[0] ?? null;
 	if (kentry) {

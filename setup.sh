@@ -5,7 +5,8 @@
 # everything (kwemu, patched wasm-ld, the UP and SMP kernels + their
 # 32-bit-memory variants, the data disk template, the base initramfs and
 # the bundle unkernel.wasm with the patch to the SMP kernel, the Alpine,
-# Debian and LibreELEC images with distros.json; guest Vulkan's translator
+# Debian, LibreELEC and Tiny Core images with distros.json; guest Vulkan's
+# translator
 # where cargo can target wasm32). The browser page (web/)
 # needs its npm dependencies, which this script does not install: run
 # pnpm install, then pnpm dev.
@@ -137,14 +138,18 @@ check() {
 	for t in clang++ ld.lld llvm-ar llvm-nm llvm-objcopy llvm-objdump llvm-ranlib llvm-readelf llvm-strip; do
 		tool "$t" "part of LLVM (clang, lld, llvm packages)" && note "$t" ok
 	done
+	# python3 and zstd serve the guest builds too (Tiny Core's rootfs cpio;
+	# unsquashfs below extracts its baked tcz extensions).
 	for t in cmake ninja gcc make flex bison bc m4 python3 git curl tar gzip bzip2 xz zstd sha256sum; do
 		tool "$t" && note "$t" ok
 	done
 	for t in mke2fs debugfs e2fsck; do
 		tool "$t" "e2fsprogs >= 1.43" && note "$t" ok
 	done
-	# unsquashfs extracts LibreELEC's SYSTEM SquashFS and dpkg-deb its
-	# pinned Debian Mesa overlay (guest/distro/libreelec/build.sh).
+	# unsquashfs extracts LibreELEC's SYSTEM SquashFS and Tiny Core's baked
+	# tcz extensions (bash, readline, ncurses); dpkg-deb extracts LibreELEC's
+	# pinned Debian Mesa overlay (guest/distro/libreelec/build.sh,
+	# guest/distro/tinycore/build.sh).
 	for t in unsquashfs dpkg-deb; do
 		tool "$t" && note "$t" ok
 	done

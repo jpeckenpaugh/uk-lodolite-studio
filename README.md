@@ -12,11 +12,16 @@
   <a href="#-use-it-from-javascript">JavaScript SDK</a>
 </p>
 
-unkernel is Linux 7.x built as a single wasm module with a real MMU. The
-kernel (syscalls, scheduler, memory management, ext4, TCP/IP) is compiled
-code, not emulated, so programs get Linux's own behavior down to the edge
-cases. Only user programs are emulated: unmodified aarch64 (arm64) Linux
-binaries, so Alpine and Debian packages and LibreELEC's Kodi run as they are.
+unkernel is a real Linux kernel compiled to a single wasm module with a
+real MMU. The kernel (syscalls, scheduler, memory management, ext4, TCP/IP)
+is compiled code, not emulated, so programs get Linux's own behavior down
+to the edge cases. Only user programs are emulated: unmodified aarch64
+(arm64) Linux binaries, so Alpine, Debian and Tiny Core packages and
+LibreELEC's Kodi run as they are.
+
+The source builds Linux 5.15.227 by default (`KERNEL_SERIES=3.18` builds
+3.18.140); the page's catalog offers Linux 7.3.8 (stable), 6.18.70,
+5.15.227 and 3.18.140 (experimental).
 
 [Open a page](#-try-it-in-the-browser) and you have a Linux machine with a
 shell, a package manager, a persistent disk, internet access, and a screen
@@ -102,14 +107,22 @@ overlayfs, behaves as it does on a server, because it runs the same code.
 - **Run real runtimes and tools**: Node and npm, Python, OpenSSL, curl and
   `wget`, straight from the distribution. Debian 13 boots the same way as
   Alpine (`--distro debian`), with apt. x86-64 and i386 binaries run too,
-  through box64 on Debian and qemu-user on Alpine. LibreELEC 12
-  (`--distro libreelec`) runs Kodi 21 on its GBM/EGL stack.
+  through box64 on Debian and qemu-user on Alpine. LibreELEC 12.2.1
+  (`--distro libreelec`) runs Kodi 21.3 on its GBM/EGL stack, with a Debian
+  Mesa virgl overlay; it has no systemd, RPi firmware or GPIO, its sessions
+  run as root (no `user` account; `sudo` is a stub), and the LibreELEC
+  settings service is stubbed. Tiny Core 17.0 (`--distro tinycore`) is
+  piCore64's aarch64 user space (glibc, BusyBox 1.36.1, Bash 5.3) with no
+  GUI, `tce-load` and tcz extensions; a missing command's extension is
+  installed for you in interactive Bash (`KW_AUTO_TCE=0` turns it off; the
+  mirror is HTTP, and HTTPS needs `openssl` and `ca-certificates`).
 - **Run desktop apps on the GPU** (Debian, in the browser): Wayland and X11
   apps open as windows of the page, such as Firefox, Chromium, Zed and Xfce.
   The guest's Mesa renders on the page's WebGL2 and its Vulkan on WebGPU,
   enough for 3D games and for llama.cpp and Ollama, and video decodes in the
-  browser's own decoder through VA-API. The page's launcher installs and
-  starts each app.
+  browser's own decoder through VA-API. LibreELEC's Debian Mesa overlay
+  gives Kodi GL on the same virtio-gpu path. The page's launcher installs
+  and starts each app.
 - **Use real hardware from a page**: boards on [serial
   ports](#serial-ports) (esptool, arduino-cli, MicroPython through Thonny),
   BLE devices through BlueZ ([Bluetooth](#bluetooth)), and [USB
@@ -139,8 +152,15 @@ overlayfs, behaves as it does on a server, because it runs the same code.
 
 ## 🌐 Try it in the browser
 
-Open **[unkernel.dev](https://unkernel.dev/)**. A desktop appears after a
-download of about 10 MB, with a shell in its Terminal window. Your changes
+Open **[unkernel.dev](https://unkernel.dev/)**. On a multi-kernel build the
+first load shows **Choose a machine**, with the catalog: Linux 7.3.8
+(stable), 6.18.70, 5.15.227 and 3.18.140 (experimental). Pick a kernel and
+distro, optionally remember the choice in the browser, and Boot; the
+catalog defaults to Debian 13 on Linux 7.3 and Alpine 3.24 on 6.18, 5.15
+and 3.18. The Linux 7.3 catalog offers Alpine 3.24, Debian 13 and
+LibreELEC 12 (Kodi); 6.18 adds Tiny Core 17.0; 5.15 and 3.18 offer Alpine
+3.24 (ext4 on 3.18). A desktop appears after a download of about 10 MB,
+with a shell in its Terminal window. Your changes
 are saved in the browser. The Dock opens the apps (so do ⌘K on a Mac and
 Ctrl-Shift-O elsewhere); Settings has the options and export or reset for
 your disk, System the diagnostics. Ctrl-A n (⌘J n on a Mac) or `+` on
@@ -154,6 +174,10 @@ The page takes a few URL parameters:
 
 | Parameter | Does |
 | --- | --- |
+| `?choose=1` | Show the chooser again (multi-kernel builds) |
+| `?kernel=<id>` | Boot a catalog kernel: `linux-7.3`, `linux-6.18`, `linux-5.15` or `linux-3.18` |
+| `?boot=1` | Skip the chooser when no kernel is saved; boot the default kernel |
+| `?distro=<name>` | Boot a distro image by name (or `none` for the base shell) |
 | `?mem=512` | Guest memory in MiB |
 | `?append=...` | Extra kernel command line |
 | `?net=0` | Boot without a network |
@@ -162,11 +186,11 @@ The page takes a few URL parameters:
 | `?data=0` | No persistent disk, a fresh system every time |
 | `?worker=0` | Run the kernel on the page's thread (default: in a Web Worker where the page is cross-origin isolated) |
 | `?cpus=2` | Boot on that many CPUs, each in a Web Worker (default: half the device's threads, up to 4 on desktops and 2 in Firefox and on phones, where the page has the SMP kernel and is cross-origin isolated; `?cpus=1`: one CPU) |
-| `?gl=0` | No guest GL (on by default on Debian: the guest's Mesa renders through your browser's WebGL2, see below) |
+| `?gl=0` | No guest GL (on by default on Debian and LibreELEC: the guest's Mesa renders through your browser's WebGL2, see below) |
 
-On Debian the guest gets a GPU (`/dev/dri`, Settings, Guest GL): Mesa's
-virgl driver draws through your browser's WebGL2. The renderer behind it
-is downloaded only when a guest program first uses GL; the Guest GL row
+On Debian and LibreELEC the guest gets a GPU (`/dev/dri`, Settings, Guest
+GL): Mesa's virgl driver draws through your browser's WebGL2. The renderer
+behind it is downloaded only when a guest program first uses GL; the Guest GL row
 in System > Environment then names the GPU (a software renderer such as SwiftShader
 is flagged). Mesa is installed in the guest, not shipped:
 
@@ -219,6 +243,8 @@ release of your version and keeps it in `~/.cache/unkernel`.
 
 ```sh
 npx unkernel --distro debian                 # Debian 13 instead (about 78 MB, downloaded once)
+npx unkernel --distro libreelec              # LibreELEC 12 with Kodi 21 (root; no user account)
+node js/cli.ts --distro tinycore             # Tiny Core 17.0 (piCore64), after kernel/build.sh distro tinycore
 npx unkernel --distro none                   # no distro: the base shell (busybox)
 npx unkernel --data my-data.img              # changes persist on a /data disk, created on first use
 npx unkernel --display --sound               # a framebuffer and a sound card
@@ -232,7 +258,10 @@ npx unkernel --help                          # everything else
 Without `--data`, changes to the root file system are kept in memory and
 gone at exit; with it, each distro keeps its own in `/data/distros/<name>/`.
 `--distro` also takes an image file or an http(s) URL, and
-`UNKERNEL_CACHE_DIR` moves the download cache.
+`UNKERNEL_CACHE_DIR` moves the download cache. Named images come from the
+release's `distros.json` (`alpine`, `debian`, `libreelec`); Tiny Core 17.0
+is not in that index yet (it is served in the page's Linux 6.18 catalog
+from the fork release), so use a source build or pass its image file.
 
 Exit codes: 0 power off, 1 halt or boot failure, 2 restart, 124 timeout, 253
 kernel panic, 254 wasm trap, 255 fatal error. The CLI is built on the
@@ -364,10 +393,14 @@ without `distro` boots the base shell (busybox and unkernel's tools),
 which needs no download.
 
 The distro images are not in the package. On Node, `fetchDistro("alpine")`
-(or `"debian"`) downloads one once from the GitHub release of the
-package's version, checks it against the release's `distros.json` (size and
-SHA-256), keeps it in `~/.cache/unkernel` (`UNKERNEL_CACHE_DIR`) and
-returns its path; nothing else in the SDK downloads anything. In the
+(or `"debian"`, `"libreelec"`, or any name in the release's `distros.json`)
+downloads one once from the GitHub release of the package's version, checks
+it against the release's `distros.json` (size and SHA-256), keeps it in
+`~/.cache/unkernel` (`UNKERNEL_CACHE_DIR`) and returns its path; nothing
+else in the SDK downloads anything. Tiny Core 17.0 is not in the npm
+release's `distros.json` (it is in the page's Linux 6.18 catalog from the
+fork release); in a source checkout, build it with `kernel/build.sh distro
+tinycore` and `fetchDistro("tinycore")` returns the local image. In the
 browser, host the image yourself (it is read lazily with range requests)
 and pass its URL:
 
@@ -528,11 +561,13 @@ const { stdout: sum } = await vm.exec("sha256sum", [], { input: "hello" });
 exitCode, signal }`, also for a non-zero exit. Pass `encoding: "buffer"`
 for bytes, and `cwd` or `env` as you would to `child_process`. On the
 distro images programs run as the user `user` (uid 1000, in
-`/home/user`), who has `sudo` without a password; pass `user: "root"` (or
-another name or uid) to run as someone else. The default is the account
-`user` where the guest's `/etc/passwd` has one, and root otherwise: the
-base shell is root's, and so is an image of your own without that account,
-for which the SDK logs one warning per kernel (through `log`) at the first
+`/home/user`), who has `sudo` without a password; LibreELEC is the
+exception: it has no `user` account, its sessions run as root, and its
+`sudo` is a stub. Pass `user: "root"` (or another name or uid) to run as
+someone else. The default is the account `user` where the guest's
+`/etc/passwd` has one, and root otherwise: the base shell is root's,
+LibreELEC's, and so is an image of your own without that account, for
+which the SDK logs one warning per kernel (through `log`) at the first
 program that names no `user`.
 
 A program gets a fixed environment, not a login shell's: the account's
@@ -1039,16 +1074,18 @@ patched `wasm-ld`, and uses 5 GiB of disk.
 
 ```sh
 ./setup.sh              # check, then build everything
-node js/cli.ts          # boot your build (Alpine from vendor/build/distro/)
+node js/cli.ts          # boot your build (Linux 5.15.227; Alpine from vendor/build/distro/)
 pnpm install && pnpm dev   # the web page at http://localhost:8080
 zig build test          # emulator tests
 ```
 
 The build makes the kernel bundle `vendor/build/bundle/unkernel.wasm` and
-the distro images `vendor/build/distro/{alpine,debian}.erofs` with their
-index `distros.json`; a source checkout uses those and never downloads
-them. [guest/README.md](guest/README.md) describes the base system and how
-to add a distro.
+the distro images
+`vendor/build/distro/{alpine,debian,libreelec,tinycore}.{erofs,ext4}` with
+their index `distros.json`; a source checkout uses those and never downloads
+them. `KERNEL_SERIES=3.18 kernel/build.sh` builds Linux 3.18.140 instead of
+the default 5.15.227. [guest/README.md](guest/README.md) describes the base
+system and how to add a distro.
 
 [kernel/README.md](kernel/README.md) maps the kernel directory and its
 build steps. [AGENTS.md](AGENTS.md) and [.agents/](.agents/) hold the
@@ -1074,8 +1111,10 @@ Thanks to:
   guest, and virglrenderer compiled to wasm with
   [Emscripten](https://emscripten.org/), rendering on WebGL2 in the page.
 - [Alpine Linux](https://alpinelinux.org/),
-  [Debian](https://www.debian.org/) and
-  [LibreELEC](https://libreelec.tv/), the distributions it boots, packed with
+  [Debian](https://www.debian.org/),
+  [LibreELEC](https://libreelec.tv/) and
+  [Tiny Core Linux](http://www.tinycorelinux.net/) (piCore64), the
+  distributions it boots, packed with
   [erofs-utils](https://git.kernel.org/pub/scm/linux/kernel/git/xiang/erofs-utils.git),
   [LZ4](https://github.com/lz4/lz4) and [Zstandard](https://github.com/facebook/zstd).
 - [wland](https://github.com/pithings/wland), the Wayland compositor that
@@ -1107,11 +1146,14 @@ GPL-2.0-or-later) and the guest Vulkan translator (`kwvk-naga.wasm`: naga
 and its Rust dependencies, MIT or Apache-2.0, with unkernel's glue,
 GPL-2.0-or-later). [THIRD-PARTY.md](THIRD-PARTY.md), in the package and on
 the page at `/licenses.md`, lists what is not unkernel's, with the notices
-its licenses ask for. The distro images it downloads hold the distributions'
-packages, which keep their own licenses. The
-kernel's source is Linux 7.3.8 plus
-[kernel/patches/linux](kernel/patches/linux) (`arch/wasm` is based on
-linux-wasm's). Those patches and
+its licenses ask for. The distro images (Alpine, Debian, LibreELEC and
+Tiny Core) hold the distributions' packages, which keep their own
+licenses. The kernel's source is Linux 5.15.227 (the default) plus
+[kernel/patches/linux](kernel/patches/linux), or Linux 3.18.140 with
+`KERNEL_SERIES=3.18` plus
+[kernel/patches/linux-3.18](kernel/patches/linux-3.18) (`arch/wasm` is
+based on linux-wasm's); the page's catalog also serves Linux 7.3.8 and
+6.18.70. Those patches and
 `kernel/tools/fake-llvm` are GPL-2.0-only, and the patches in
 `kernel/patches/llvm` follow LLVM's license (Apache-2.0 WITH
 LLVM-exception).

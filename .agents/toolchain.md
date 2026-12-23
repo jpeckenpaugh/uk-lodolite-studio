@@ -88,12 +88,20 @@ The API differs from 0.13-0.15. Examples of all of these are in
 ## Pinned downloads
 
 The kernel base commit and the LLVM tag and commit are in build.sh, and
-so is the SHA-256 sum for Binaryen 134.a; the guest's (the Alpine 3.24.4 aarch64
-minirootfs, Debian, busybox-static, erofs-utils, lz4, zstd) in
-`guest/**/pins.sh` (erofs-utils is patched: `guest/tools/erofs-utils-patches/`,
-data in tar order and the metadata zone in front, for the distro images'
-layout; guest/README.md) (`ALPINE_TARBALL=file` overrides the download);
-the Vulkan headers guest Vulkan's ICD builds against in `vk/pins.sh`, and
+so is the SHA-256 sum for Binaryen 134.a; the guest's pins are in
+`guest/**/pins.sh`: the Alpine 3.24.4 aarch64 minirootfs and doas packages,
+Debian 13 rootfs and wlandr/xwayland-satellite, LibreELEC 12.2.1 RPi4 disk
+image (SYSTEM SquashFS) with its 30 pinned Debian 12 Mesa 25.0.7/glvnd
+1.6.0 debs, Tiny Core piCore64 17.0 disk image with its rootfs cpio
+hash/size, bash/readline/ncurses tczs and provides.db.gz, busybox-static,
+erofs-utils, lz4 and zstd (`ALPINE_TARBALL`, `DEBIAN_TARBALL`,
+`LIBREELEC_TARBALL` and `TINYCORE_TARBALL` override the downloads;
+erofs-utils is patched: `guest/tools/erofs-utils-patches/`, data in tar
+order and the metadata zone in front, for the distro images' layout;
+guest/README.md). The distro builds also need `python3`, `zstd`,
+`unsquashfs` (squashfs-tools) and `dpkg-deb` (dpkg) on the host (setup.sh
+checks them). The Vulkan headers guest Vulkan's ICD builds against in
+`vk/pins.sh`, and
 so are shaderc 2026.4 and its glslang, SPIRV-Tools and SPIRV-Headers
 commits, from which `vk/glslc.sh` builds a host glslc (and installs the
 SPIR-V headers) into `vendor/toolchain/glslc` for

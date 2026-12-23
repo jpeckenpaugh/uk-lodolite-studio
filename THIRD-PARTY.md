@@ -13,10 +13,14 @@ built, is at <https://github.com/pithings/unkernel>.
 
 ## The kernel bundle (`unkernel.wasm`)
 
-- **Linux** 7.3, GPL-2.0 ([LICENSE](LICENSE) has the text). The source is
-  the stable tag from kernel.org plus [kernel/patches/linux](kernel/patches/linux),
+- **Linux** 5.15.227 by default, and 3.18.140 with `KERNEL_SERIES=3.18`,
+  GPL-2.0 ([LICENSE](LICENSE) has the text). The source is the matching
+  stable tag from kernel.org plus [kernel/patches/linux](kernel/patches/linux)
+  (5.15) or [kernel/patches/linux-3.18](kernel/patches/linux-3.18) (3.18),
   whose `arch/wasm` grew from [linux-wasm](https://github.com/joelseverin/linux-wasm)
-  by Joel Severin.
+  by Joel Severin. The page's kernel catalog also serves Linux 7.3.8
+  (stable), 6.18.70, 5.15.227 and 3.18.140 (experimental) bundles, all
+  Linux, GPL-2.0.
 - **BusyBox** 1.37.0, GPL-2.0: Alpine Linux's `busybox-static` package
   (pinned in [guest/base/pins.sh](guest/base/pins.sh)), in the base
   initramfs. Its source is at <https://busybox.net> and in Alpine's
@@ -123,12 +127,22 @@ out by hand after wland's `protocol/wland-external-buffer-v1.xml`
 
 ## The distro images
 
-Alpine Linux and Debian images hold those distributions' packages, which
-keep their own licenses (Debian's in `/usr/share/doc/*/copyright`). The
-files unkernel adds are listed, with their license, in
-`/usr/share/licenses/unkernel` in the guest. The Debian image also carries
-`/usr/lib/kw/wlandr`, the relay of [wland](https://github.com/pithings/wland)
-(MPL-2.0 AND MIT, source in that repository).
+Alpine Linux, Debian, LibreELEC and Tiny Core Linux images hold those
+distributions' packages, which keep their own licenses (Debian's in
+`/usr/share/doc/*/copyright`). The files unkernel adds are listed, with
+their license, in `/usr/share/licenses/unkernel` in the guest. The Debian
+image also carries `/usr/lib/kw/wlandr`, the relay of
+[wland](https://github.com/pithings/wland) (MPL-2.0 AND MIT, source in
+that repository).
+
+- **LibreELEC** 12.2.1: the upstream SYSTEM SquashFS from the LibreELEC
+  RPi4 aarch64 image, with a Mesa/glvnd overlay from pinned Debian 12
+  packages; both keep their own licenses.
+- **Tiny Core** 17.0: the official aarch64 piCore64 root file system
+  (glibc, BusyBox, Tiny Core's tce tools), with Bash 5.3, readline and
+  ncurses baked from pinned piCore64 tcz extensions, and the command index
+  from the repository's `provides.db.gz`; those packages keep their own
+  licenses.
 
 ## The page
 

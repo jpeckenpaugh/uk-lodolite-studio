@@ -1,7 +1,8 @@
-// Page entry: with a multi-kernel catalog (dev server, vendor/kernels) and no
-// kernel chosen yet (?kernel= or the saved choice), show the chooser first and
-// load the app only after the user picks. A single-kernel build (no catalog)
-// loads the app directly, as before.
+// Page entry: with a multi-kernel catalog (vendor/kernels; staged by
+// pages.yml in production and usable locally in dev) and no kernel chosen yet
+// (?kernel= or the saved choice), show the chooser first and load the app
+// only after the user picks. ?choose=1 opens it again; ?boot=1 skips it. A
+// single-kernel build (no catalog) loads the app directly, as before.
 import { kernelCatalog } from "virtual:unkernel-kernel";
 
 const params = new URLSearchParams(location.search);

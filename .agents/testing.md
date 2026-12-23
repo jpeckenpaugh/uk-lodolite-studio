@@ -16,7 +16,7 @@ Run the row for what you changed, and no more.
 | Kernel, `kw_emu.h`, JIT | `kernel/build.sh kernel`; `node js/cli.ts --append "console=hvc0 rdinit=/usr/bin/kwtest"` (`kwtest: 0 failure(s)`, exit 0); for JIT changes, again with `--no-jit` |
 | Kernel yields to the host while a task stays in the kernel (`kw_cond_resched_poll`, worker mode with messages) | the kernel row; `pnpm test:host-yield` (3-10 min: Debian in 192 MiB driven into a GFP_NOFS allocation stall in erofs's zstd decompression, then the console must echo a key within 5 s and a `vm.exec` must bring the OOM kill within 20 s, on the UP kernel with messages, with shared memory (the control) and on 2 CPUs with messages with the task on CPU 0; then, deterministic, keys typed during one long `read()` of `/dev/urandom` must echo within 1 s, on the UP kernel with messages and inline and on CPU 0 of 2 with messages; the Debian cases need `vendor/build/distro/debian.erofs`; `UNKERNEL_TEST_KERNEL=BUNDLE` for another bundle). Not in release CI: slow, and the stall is reached only on some tries (the test retries) |
 | JIT control flow, regions, budget or polls | the row above; `zig build test -Dkwemu-a64-fuzz=20000` (the A64 block fuzz; a64/jit.md) |
-| Base initramfs, kw layer, distro images (`guest/`) | `KW_BASE_OUT=/tmp/b kernel/build.sh base`, `KW_BASE_OUT=/tmp/b KW_DISTRO_OUT=/tmp/d guest/build.sh distro`, then `UNKERNEL_TEST_BASE_KERNEL=/tmp/b/unkernel.wasm UNKERNEL_TEST_DISTRO_DIR=/tmp/d pnpm test:distro` and `UNKERNEL_TEST_KERNEL=/tmp/b/unkernel.wasm UNKERNEL_TEST_DISTRO_DIR=/tmp/d pnpm test:api` (or the same in place: `kernel/build.sh base`, `kernel/build.sh distro`, `pnpm test:distro`, `pnpm test:api`); `UNKERNEL_TEST_DISTRO_FORMAT=ext4` for the ext4 images; optional: `node js/cli.ts --timeout 120 --input '{8}uname -a; apk --version\n{2}poweroff\n'` |
+| Base initramfs, kw layer, distro images (`guest/`) | `KW_BASE_OUT=/tmp/b kernel/build.sh base`, `KW_BASE_OUT=/tmp/b KW_DISTRO_OUT=/tmp/d guest/build.sh distro`, then `UNKERNEL_TEST_BASE_KERNEL=/tmp/b/unkernel.wasm UNKERNEL_TEST_DISTRO_DIR=/tmp/d pnpm test:distro` and `UNKERNEL_TEST_KERNEL=/tmp/b/unkernel.wasm UNKERNEL_TEST_DISTRO_DIR=/tmp/d pnpm test:api` (or the same in place: `kernel/build.sh base`, `kernel/build.sh distro`, `pnpm test:distro`, `pnpm test:api`); `UNKERNEL_TEST_DISTRO_FORMAT=ext4` for the ext4 images; `test/distro.test.ts` loops only Alpine and Debian (LibreELEC/Tiny Core need manual boot checks); optional: `node js/cli.ts --timeout 120 --input '{8}uname -a; apk --version\n{2}poweroff\n'` |
 | distros.json, `fetchDistro()` (`guest/tools/distros-json.mjs`, `js/node/distro-fetch.ts`) | `guest/build.sh index` (with the same `KW_BASE_OUT`/`KW_DISTRO_OUT` as the build); `pnpm test:distro-fetch` (the downloader and its cache against a local server, no internet); `pnpm build`, then the downloader against a local copy of the release (below, SDK row) |
 | Display, input, sound (kwfb, kwinput, kwsnd) | `pnpm test:display` (the frame conversion, no kernel); `pnpm test:api`; optional: `node test/glimmer-check.mjs --run`; for capture `node test/mic-check.mjs` (the page's microphone in headless Chromium) |
 | Camera (kwcam, `js/core/camera*.ts`, `js/web/camera*.ts`) | `pnpm test:camera` (with `test/camera-h264.test.ts`: H.264, the chunk ring, the encoder driver on stand-ins); `node --test --test-name-pattern="camera\|H\.264" test/api.test.ts` (and with `UNKERNEL_TEST_CPUS=2`); `node test/camera-check.mjs` (the page's camera in headless Chromium, H.264 through its OpenH264 too; `KW_KERNEL=BUNDLE` for a bundle beside the main one); the camera to the VA-API encoder: `node --test test/va-camera.test.ts` and `node test/va/check.mjs --gl --camera --disk vendor/build/va/debian-va-apps.img --skip vainfo,vadecode,ffmpeg,recover,fps,mpv,h264,modes,av1,encode,export,wland,bgr0,mpvfps` (and `--worker`; va.md, Testing); a real consumer: `v4l2-compliance -s 10` from Alpine's v4l-utils (community) under `--camera` (57 of 57, 2026-11-29); H.264 under `--camera=h264` in a Debian guest (v4l-utils, ffmpeg, GStreamer's good and bad plugins): `v4l2-compliance -s 10` with YUYV and with H.264 set, and `-s 10 -f` (57 and 129 of 129), `ffmpeg -f v4l2 -input_format h264 -video_size 1280x720 -i /dev/video0 -t 5 -c:v copy out.mkv` (and to mp4, and with `-f alsa -i default -c:a aac` under `--sound-in`: the streams' durations agree) checked with `ffprobe -count_frames` and `ffmpeg -xerror -i out.mkv -f null -`, `gst-launch-1.0 v4l2src ! video/x-h264 ! h264parse ! matroskamux` |
@@ -165,8 +165,10 @@ the SMP patch), then the distro images (`kernel/build.sh distro`: the
 Debian image boots on that bundle to make apt's cache, and the step fails
 if it was left out) and `distros.json`, which it checks against
 `include/kw_emu.h`'s ABI and the images (sha256, size, ids; exactly
-alpine and debian, erofs), and the guest GL renderer the package carries
-(`gl/wasm/build.sh`: emscripten and virglrenderer, pinned). Network is
+alpine, debian and libreelec, erofs), and the guest GL renderer the package
+carries (`gl/wasm/build.sh`: emscripten and virglrenderer, pinned). Tiny
+Core is not built or validated by `release.yml`; `pages.yml` stages it into
+the Linux 6.18 catalog from the fork release `tinycore-v0.1`. Network is
 needed only for the pinned downloads. Then it runs kwtest with and without the JIT and on 2 CPUs,
 and abitest on the UP kernel and on 2 CPUs (`--initrd base-test`, no
 distro), `pnpm typecheck` and `pnpm typecheck:web`, `pnpm test:kpatch`,
@@ -178,8 +180,8 @@ of the step). A release publishes the tarball to npm (from
 pithings/unkernel only: a fork's run skips it) and a GitHub release
 (tag `v<version>`, the version stamped into package.json) with the
 tarball, `unkernel.wasm`, `distros.json` and the images it names
-(`alpine.erofs`, `debian.erofs`; not the `.ext4`, `.tar` or `.id` files),
-which the package's `fetchDistro()` and the page's build
+(`alpine.erofs`, `debian.erofs`, `libreelec.erofs`; not the `.ext4`, `.tar`
+or `.id` files), which the package's `fetchDistro()` and the page's build
 (web.md, The page's kernel and distro images) download, plus the page's
 own files for loading them from a CORS mirror (`unkernel-up.wasm`,
 `unkernel-smp.wasm`, a gzipped `<file>.wasm.gz` of every `.wasm` and

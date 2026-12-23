@@ -44,7 +44,7 @@ const {
 const bundledKernelUrl = new URL("./unkernel.wasm", import.meta.url);
 const fetchDistro = distroFetcher(new URL("..", String(import.meta.url)));
 
-const USAGE = `Usage: unkernel [kernel.wasm | --kernel kernel.wasm] [--distro alpine|debian|none|FILE|URL]
+const USAGE = `Usage: unkernel [kernel.wasm | --kernel kernel.wasm] [--distro alpine|debian|libreelec|tinycore|none|FILE|URL]
        [--initrd none|NAME|file.cpio[.gz]] [--append "cmdline"] [--user NAME] [--aslr]
        [--mem MiB] [--zram[=MiB] | --zswap[=MiB]] [--timeout seconds] [--input "text"] [--input-delay seconds]
        [--size COLSxROWS] [--stats] [--profile FILE [--profile-hz N] [--profile-insns N] [--profile-root DIR]]
@@ -74,15 +74,17 @@ of --mem, or --zswap=MiB, behind zswap, which keeps swapped pages compressed
 in memory and writes those it evicts to the file (zswap.enabled=1
 kw.swapfile=).
 
---distro picks the distro image: alpine (the default) or debian, none (the
-base shell), an image FILE, or an http(s) URL served with Range support. An
-image is an erofs or ext4 file system labelled kwroot, attached read-only as
-/dev/wda, before any --disk and --data, and never written. A NAME is, in a
+--distro picks the distro image: alpine (the default), debian, libreelec or
+tinycore; none (the base shell); an image FILE; or an http(s) URL served with
+Range support. An image is an erofs or ext4 file system labelled kwroot,
+attached read-only as /dev/wda, before any --disk and --data, and never
+written. A NAME is, in a
 source checkout, vendor/build/distro/NAME.erofs (or NAME.ext4 when there is no
 .erofs or the kernel has no erofs; kernel/build.sh distro NAME builds them);
 in an installed package it is downloaded on first use from the GitHub release
-of the package's version (checked against its distros.json), kept in
-~/.cache/unkernel ($XDG_CACHE_HOME/unkernel; a directory under the temporary
+of the package's version (checked against its distros.json; not every release
+lists every name), kept in ~/.cache/unkernel ($XDG_CACHE_HOME/unkernel; a
+directory under the temporary
 directory when that cannot be written; UNKERNEL_CACHE_DIR overrides it) and
 used from there without the network (UNKERNEL_RELEASE_URL replaces the
 release; its distros.json is read on each run). With --initrd, --append or
@@ -90,9 +92,10 @@ release; its distros.json is read on each run). With --initrd, --append or
 uses the image the snapshot names.
 
 The distro images' console and the SDK's sessions run as the user "user" (uid
-1000, home /home/user), who has sudo without a password; --user NAME makes the
-console NAME's (root: --user root), appending kw.user=NAME to the command line.
-The base shell is root's.
+1000, home /home/user), who has sudo without a password, except LibreELEC: it
+has no "user" account and runs as root (its sudo is a stub). --user NAME makes
+the console NAME's (root: --user root), appending kw.user=NAME to the command
+line. The base shell is root's.
 
 Guest address-space layout randomisation (ASLR) is off: the bundled initramfs
 sets kernel.randomize_va_space to 0, so a program gets the same addresses in
@@ -234,8 +237,8 @@ the guest has no vsock transport (connect() fails with ENODEV).
 the SDK serves it over 9p on vsock and the guest's kw9p mounts it once kwtty
 answers (it needs vsock). :ro makes it read-only. Each guest write(2) reaches
 the host as it happens; host changes show in the guest within 1 s. Files show
-as uid and gid 1000's (the distro images' user); symlinks stay symlinks and are
-never followed on the host.
+as uid and gid 1000's (the distro images' user; LibreELEC runs as root);
+symlinks stay symlinks and are never followed on the host.
 
 --forward HOSTPORT:GUESTPORT listens on the host's 127.0.0.1:HOSTPORT and
 connects each connection to the guest's 127.0.0.1:GUESTPORT (repeatable), e.g.
