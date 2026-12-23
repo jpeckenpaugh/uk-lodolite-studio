@@ -131,6 +131,16 @@ overlayfs, behaves as it does on a server, because it runs the same code.
   Chromium-based browsers.
 - **[Write graphics and sound programs](#display-input-and-sound)** against
   `/dev/fb0`, evdev and ALSA. Try `glimmer`, a tiny game with sound.
+- **Share a session with Wire**: open Wire from the Dock (or `Ctrl-A v`),
+  share the browser tab/screen or the guest display, and send the link to
+  viewers. The stream is peer-to-peer WebRTC; `KW_WIRE` or `?wireSignal=`
+  selects the signaling relay (`cloudflare/wire`), and without one the link
+  works across tabs of the same browser via `BroadcastChannel`. Viewers are
+  read-only by default; a viewer can request control of the guest display's
+  keyboard and mouse (or the focused terminal's keyboard when no display app
+  is open), which the host approves, revokes, or denies, or request a guest
+  terminal: a separate shell on its own pty streamed to the viewer's browser
+  terminal.
 - **[Embed Linux in your app](#-use-it-from-javascript)** with a
   zero-dependency TypeScript SDK, published as
   [`unkernel`](https://www.npmjs.com/package/unkernel). The same kernel file
@@ -188,6 +198,8 @@ The page takes a few URL parameters:
 | `?worker=0` | Run the kernel on the page's thread (default: in a Web Worker where the page is cross-origin isolated) |
 | `?cpus=2` | Boot on that many CPUs, each in a Web Worker (default: half the device's threads, up to 4 on desktops and 2 in Firefox and on phones, where the page has the SMP kernel and is cross-origin isolated; `?cpus=1`: one CPU) |
 | `?gl=0` | No guest GL (on by default on Debian and LibreELEC: the guest's Mesa renders through your browser's WebGL2, see below) |
+| `?wire=<room>` | Open the standalone read-only Wire viewer for a session (no kernel boot) |
+| `?wireSignal=ws://...` | Use that Wire signaling relay instead of the build's `KW_WIRE` (or local `BroadcastChannel`) |
 
 On Debian and LibreELEC the guest gets a GPU (`/dev/dri`, Settings, Guest
 GL): Mesa's virgl driver draws through your browser's WebGL2. The renderer

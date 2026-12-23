@@ -523,6 +523,18 @@
    of the history row above it. Not on touch devices, where wterm insets the grid for the on-screen
    keyboard. */
 @media (pointer: fine) { #workspace .wterm { height: round(down, 100%, var(--term-row-height)); } }
+/* The Wire viewer's guest terminal panel (wire-viewer.tsx, wire/terminal.ts). */
+#wire-viewer-terminal.wterm {
+	width: 100%; height: 100%; padding: 0; border-radius: 0; box-shadow: none;
+	background: #000; color: #ededed;
+	--term-font-family: var(--font-mono);
+	--term-font-size: 13px;
+	--term-row-height: 16px;
+	--term-fg: #ededed; --term-bg: #000; --term-cursor: #ededed;
+	--term-selection-bg: rgb(255 255 255 / 22%);
+	scrollbar-width: thin; scrollbar-color: #333 transparent;
+	overscroll-behavior: contain;
+}
 /* The find bar (termfind.ts), over the top right of the terminal's window. */
 .term-find {
 	position: absolute; top: 6px; right: 14px; z-index: 5; display: flex; align-items: center; gap: 2px;

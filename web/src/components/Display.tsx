@@ -38,7 +38,8 @@
 //   resize keeps canvases from taking pointer events (wm.ts follow()), so
 //   they send the guest nothing;
 // - on touch devices an overlay (#pad) over the picture: the stick, the
-//   buttons and the chips (Pad.tsx).
+//   buttons and the chips (Pad.tsx). While a Wire viewer has remote control
+//   (wire/control.ts) local guest pointer, touch and wheel handlers ignore input.
 //   While a program reads a mouse, the whole content under the
 //   controls (#fb-touch, letterbox included) takes touches: with the
 //   tablet open in "mouse" mode the pointer goes where the finger is (tap =
@@ -54,6 +55,7 @@ import {
 import { useSize } from "../hooks.ts";
 import { BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, KernelInstance, domButtonToLinux } from "../sdk.ts";
 import { useStore, type DisplayState, type TouchMode } from "../store.ts";
+import { isRemoteControlActive } from "../wire/control.ts";
 import { isVisible, useWm } from "../wm.ts";
 import { Pad } from "./Pad.tsx";
 import { adoptContent } from "./Window.tsx";
@@ -230,20 +232,30 @@ function Picture({ opts, aw, ah, rot, live, width, height, mouse, tablet, touchM
 	useEffect(() => {
 		const c = ref.current!;
 		const scale = () => c.width / Math.max(1, c.offsetWidth);
-		const onMove = (e: MouseEvent) => { if (pointerLocked()) evdev()?.move(e.movementX * scale(), e.movementY * scale()); };
+		const onMove = (e: MouseEvent) => {
+			if (isRemoteControlActive()) return;
+			if (pointerLocked()) evdev()?.move(e.movementX * scale(), e.movementY * scale());
+		};
 		const onDown = (e: MouseEvent) => {
+			if (isRemoteControlActive()) return;
 			const b = domButtonToLinux(e.button);
 			if (pointerLocked() && b !== undefined) { e.preventDefault(); evdev()?.button(b, true); }
 		};
 		const onUp = (e: MouseEvent) => {
+			if (isRemoteControlActive()) return;
 			const b = domButtonToLinux(e.button);
 			if (b !== undefined) evdev()?.button(b, false);
 		};
 		const onPointerUp = (e: PointerEvent) => {
+			if (isRemoteControlActive()) return;
 			if (e.pointerType !== "touch" && !e.buttons) for (const [, code] of BUTTON_BITS) evdev()?.tabletButton(code, false);
 		};
-		const onLockChange = () => { if (!pointerLocked()) for (const b of [BTN_LEFT, BTN_RIGHT, BTN_MIDDLE]) evdev()?.button(b, false); };
+		const onLockChange = () => {
+			if (isRemoteControlActive()) return;
+			if (!pointerLocked()) for (const b of [BTN_LEFT, BTN_RIGHT, BTN_MIDDLE]) evdev()?.button(b, false);
+		};
 		const onWheel = (e: WheelEvent) => {
+			if (isRemoteControlActive()) return;
 			if (absolute()) {
 				e.preventDefault();
 				if (e.deltaY) evdev()?.tabletWheel(e.deltaY < 0 ? 1 : -1);
@@ -266,7 +278,7 @@ function Picture({ opts, aw, ah, rot, live, width, height, mouse, tablet, touchM
 			document.removeEventListener("pointerup", onPointerUp);
 			document.removeEventListener("pointerlockchange", onLockChange);
 			c.removeEventListener("wheel", onWheel);
-			evdev()?.releaseAll();
+			if (!isRemoteControlActive()) evdev()?.releaseAll();
 			if (pointerLocked()) document.exitPointerLock();
 		};
 	}, []);
@@ -278,6 +290,7 @@ function Picture({ opts, aw, ah, rot, live, width, height, mouse, tablet, touchM
 	 * neighbour; outside the picture it clamps to the edge.
 	 */
 	const to = (e: ReactPointerEvent) => {
+		if (isRemoteControlActive()) return;
 		const c = ref.current!, p = localPos(c, rot, e);
 		const px = Math.min(c.width - 1, Math.max(0, Math.floor(p.x * c.width)));
 		const py = Math.min(c.height - 1, Math.max(0, Math.floor(p.y * c.height)));
@@ -285,6 +298,7 @@ function Picture({ opts, aw, ah, rot, live, width, height, mouse, tablet, touchM
 	};
 	/** Tablet buttons follow e.buttons, so chords (a second button during a drag) work too. */
 	const syncButtons = (e: ReactPointerEvent) => {
+		if (isRemoteControlActive()) return;
 		for (const [bit, code] of BUTTON_BITS) evdev()?.tabletButton(code, !!(e.buttons & bit));
 	};
 	const scale = () => { const c = ref.current!; return c.width / Math.max(1, c.offsetWidth); };
@@ -296,12 +310,14 @@ function Picture({ opts, aw, ah, rot, live, width, height, mouse, tablet, touchM
 	const touches = useRef(new Map<number, { x: number; y: number; t: number; moved: number }>());
 	const direct = () => absolute() && touchMode === "mouse";
 	const touchDown = (e: ReactPointerEvent) => {
+		if (isRemoteControlActive()) return;
 		e.preventDefault();
 		e.currentTarget.setPointerCapture(e.pointerId);
 		touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY, t: performance.now(), moved: 0 });
 		if (direct()) to(e);
 	};
 	const touchMove = (e: ReactPointerEvent) => {
+		if (isRemoteControlActive()) return;
 		const t = touches.current.get(e.pointerId);
 		if (!t) return;
 		const [dx, dy] = unturn(rot, e.clientX - t.x, e.clientY - t.y);
@@ -314,6 +330,7 @@ function Picture({ opts, aw, ah, rot, live, width, height, mouse, tablet, touchM
 		else evdev()?.move(dx * scale() * TRACK_GAIN, dy * scale() * TRACK_GAIN);
 	};
 	const touchEnd = (e: ReactPointerEvent) => {
+		if (isRemoteControlActive()) return;
 		const s = touches.current.get(e.pointerId);
 		if (!s) return;
 		touches.current.delete(e.pointerId);
@@ -347,9 +364,11 @@ function Picture({ opts, aw, ah, rot, live, width, height, mouse, tablet, touchM
 				onDoubleClick={(e) => e.preventDefault()}
 				onContextMenu={(e) => { if (pointerLocked() || absolute() || opts.touch) e.preventDefault(); }}
 				onClick={() => {
+					if (isRemoteControlActive()) return;
 					if (!opts.touch && !absolute() && evdev()?.mouseOpen && !pointerLocked()) void ref.current!.requestPointerLock?.();
 				}}
 				onPointerDown={(e) => {
+					if (isRemoteControlActive()) return;
 					if (e.pointerType === "touch") return touchDown(e);
 					if (!absolute()) return;
 					e.preventDefault();
@@ -358,6 +377,7 @@ function Picture({ opts, aw, ah, rot, live, width, height, mouse, tablet, touchM
 					syncButtons(e);
 				}}
 				onPointerMove={(e) => {
+					if (isRemoteControlActive()) return;
 					if (e.pointerType !== "touch") {
 						if (!absolute()) return;
 						to(e);
@@ -367,11 +387,13 @@ function Picture({ opts, aw, ah, rot, live, width, height, mouse, tablet, touchM
 					touchMove(e);
 				}}
 				onPointerUp={(e) => {
+					if (isRemoteControlActive()) return;
 					if (e.pointerType !== "touch") syncButtons(e);
 					else touchEnd(e);
 				}}
 				onPointerCancel={touchEnd}
 				onLostPointerCapture={(e) => {
+					if (isRemoteControlActive()) return;
 					if (e.pointerType !== "touch" && !e.buttons) for (const [, code] of BUTTON_BITS) evdev()?.tabletButton(code, false);
 				}}
 			/>

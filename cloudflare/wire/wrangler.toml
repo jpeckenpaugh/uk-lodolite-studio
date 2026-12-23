@@ -1,0 +1,21 @@
+name = "lodolite-wire"
+main = "src/index.ts"
+compatibility_date = "2026-12-21"
+
+# wire.lodolite.studio: WebRTC signaling relay for Wire session sharing
+# (build with KW_WIRE=wss://wire.lodolite.studio/ or pass ?wireSignal=).
+routes = [
+  { pattern = "wire.lodolite.studio", custom_domain = true, zone_name = "lodolite.studio" }
+]
+
+[vars]
+# Browser WebSocket handshakes send Origin; empty/absent (Node/CLI) is allowed.
+ALLOWED_ORIGINS = "https://uk.lodolite.studio,http://localhost:8090,http://127.0.0.1:8090,http://localhost:8080,http://127.0.0.1:8080"
+
+[[durable_objects.bindings]]
+name = "WIRE_ROOM"
+class_name = "WireRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["WireRoom"]

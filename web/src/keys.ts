@@ -68,6 +68,7 @@ import { closeTerminal, newTerminal, newTerminalWindow, selectTerminal } from ".
 import { terminalHasFocus } from "./termtabs.ts";
 import { waylandFocused } from "./wayland.ts";
 import { toggleWayland } from "./winmenu.tsx";
+import { openWire } from "./wire.ts";
 import { APPLE, desktop } from "./wm.ts";
 
 const shortcuts = desktop.shortcuts, registry = desktop.commands;
@@ -84,7 +85,7 @@ export const CHORD = "Ctrl-Shift";
 export type CommandId =
 	| "console" | "new-tab" | "new-window" | "close-tab" | "find"
 	| "system" | "settings" | "storage" | "env" | "log" | "errors" | "keys"
-	| "display" | "wayland" | "launcher" | "preview" | "copy" | "reboot" | "suspend" | "about"
+	| "display" | "wayland" | "launcher" | "preview" | "wire" | "copy" | "reboot" | "suspend" | "about"
 	| "snap-left" | "snap-right" | "snap-up" | "snap-down";
 
 /**
@@ -138,6 +139,7 @@ const PAGE: Command[] = [
 	} },
 	{ id: "launcher", group: "app", keys: ["o"], combos: APPLE ? ["Meta+KeyK", "Ctrl+Shift+KeyO"] : ["Ctrl+Shift+KeyO"], label: "Apps: the launcher (again closes it)", brief: "apps", run: () => toggleLauncher() },
 	{ id: "preview", group: "app", keys: ["p"], label: "Browser: a web server in the guest (the last port, or 8000; in front, minimizes it)", brief: "browser", run: () => togglePreview() },
+	{ id: "wire", group: "app", keys: ["v"], label: "Wire: share this session with viewers (read-only)", brief: "wire", run: () => openWire() },
 	{ id: "copy", group: "app", keys: ["y"], label: "Copy diagnostics", brief: "copy", run: () => KW.ui!.copyDiagnostics() },
 	{ id: "reboot", group: "machine", keys: ["r"], label: "Reboot (asks first)", brief: "reboot", run: () => KW.ui!.confirmReboot() },
 	{ id: "suspend", group: "machine", keys: ["z"], label: "Suspend: save the system in this browser and stop (Resume, or the next load, resumes it)", brief: "suspend", run: () => KW.ui!.suspend() },
