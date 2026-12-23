@@ -90,7 +90,10 @@ their top):
   `auto.ts` (auto host sharing for `?wirehost=1`: starts a host session on
   the guest display when it opens, posts snapshots to the parent frame and
   takes approve/deny/revoke commands from it); `components/QrCode.tsx` draws
-  the QR in the Wire window and in the extra RubyOS windows; `?wire=<room>`
+  the QR in the Wire window and in the extra RubyOS windows (on viewports
+  640 px wide or less it draws larger: ~55% of the viewport width, clamped
+  180-280 px, with the RubyOS share panel stacking it above the link);
+  `?wire=<room>`
   in `entry.ts` opens `wire-viewer.tsx` without booting the kernel. RubyOS is
   a page app (`apps/system/rubyos.ts`, opened by `rubyos.tsx`): each launch
   adds a new WM window (`rubyos-2`, `rubyos-3`, …) on the real page desktop

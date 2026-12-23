@@ -243,9 +243,9 @@ export function RubyOSWindow({ index }: { index: number }) {
 			</header>
 
 			{open && snap && (
-				<div className="pointer-events-auto flex max-h-[min(55vh,360px)] flex-none flex-col gap-2 overflow-y-auto border-b border-line/70 bg-bg/90 px-2.5 py-2 shadow-lg backdrop-blur">
-					<div className="flex items-start gap-2.5">
-						<div className="flex-none overflow-hidden rounded-xl bg-white">
+				<div className="pointer-events-auto flex max-h-[min(70vh,420px)] flex-none flex-col gap-2 overflow-y-auto border-b border-line/70 bg-bg/90 px-2.5 py-2 shadow-lg backdrop-blur">
+					<div className="flex flex-col items-start gap-2.5 sm:flex-row">
+						<div className="flex-none self-center overflow-hidden rounded-xl bg-white sm:self-auto">
 							<QrCode value={snap.shareUrl} size={92} title={`RubyOS ${index} join QR code`} />
 						</div>
 						<div className="flex min-w-0 flex-1 flex-col gap-1.5">
