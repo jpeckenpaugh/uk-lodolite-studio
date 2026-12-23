@@ -211,10 +211,12 @@ lines of `=`). Building or deploying the page needs no kernel toolchain.
   `?kernel=<id>&distro=<name>`. `config.ts` picks the selected kernel's
   UP/SMP URLs, distro list and default; a single-kernel build (no catalog)
   behaves as before.
-  The local catalog can also include a **RubyOS** distro under
+  The catalog can include a **RubyOS** distro under
   `vendor/kernels/linux-4.19/distro/rubyos.ext4` (the RubyOS AArch64 Linux
   userspace target packaged as an ext4 kwroot image; not built by
-  `guest/build.sh` and not staged in production until a release asset exists).
+  `guest/build.sh`; in production it is staged from the optional
+  `rubyos-4.19.325.ext4` asset of fork release `linux4-v0.1`, and can be
+  staged locally the same way).
   When the selected guest is `rubyos`, `display.ts` opens the Display window
   maximized, offers the viewport content box scaled to fit kwfb's 1M-pixel
   limit, and RubyOS re-layouts live through the 4.19 `kwfb` desired-mode
@@ -228,8 +230,9 @@ lines of `=`). Building or deploying the page needs no kernel toolchain.
   `alpine`), **Linux 5.15.227** (experimental; fork `linux5-v0.1` bundle,
   Alpine erofs and distros.json; staged only if all three download; default
   `alpine`), **Linux 4.19.325** (experimental; fork `linux4-v0.1` bundle,
-  Alpine ext4 and distros.json; staged only if all three download; default
-  `alpine`) and **Linux 3.18.140** (experimental; fork `linux3-v0.1`
+  Alpine ext4 and distros.json, optional RubyOS ext4 from the same release;
+  staged only if the three required assets download; default `alpine`) and
+  **Linux 3.18.140** (experimental; fork `linux3-v0.1`
   bundle, Alpine ext4 and distros.json; staged only if all three download;
   default `alpine`). Optional entries are omitted with a warning when their
   assets are unavailable. `vendor/kernels/` can also be staged locally for

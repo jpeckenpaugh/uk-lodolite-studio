@@ -1101,14 +1101,15 @@ them. `KERNEL_SERIES=3.18 kernel/build.sh` builds Linux 3.18.140 and
 the default 5.15.227. [guest/README.md](guest/README.md) describes the base
 system and how to add a distro.
 
-RubyOS (an operating system written in Ruby) can be staged locally as a
-distro on Linux 4.19.325: build RubyOS's AArch64 Linux userspace target
+RubyOS (an operating system written in Ruby) is offered on Linux 4.19.325
+from the `linux4-v0.1` release's optional `rubyos-4.19.325.ext4` asset. It
+can also be staged locally: build RubyOS's AArch64 Linux userspace target
 (`build-linux-aarch64.sh` in the RubyOS repository), package the static ELF
 as a `rubyos.ext4` kwroot distro image, and place it at
 `vendor/kernels/linux-4.19/distro/rubyos.ext4` (or pass
-`--distro vendor/build/rubyos.ext4` to the CLI). The local **Choose a
-machine** menu then offers Linux 4.19.325 → RubyOS, with a maximized Display
-window that follows the viewport and re-layouts live; see
+`--distro vendor/build/rubyos.ext4` to the CLI). The **Choose a machine**
+menu then offers Linux 4.19.325 → RubyOS, with a maximized Display window
+that follows the viewport and re-layouts live; see
 [docs/1.sdk/20.distros.md](docs/1.sdk/20.distros.md).
 
 [kernel/README.md](kernel/README.md) maps the kernel directory and its

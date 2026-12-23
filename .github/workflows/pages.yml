@@ -61,8 +61,9 @@ jobs:
           # (stable, upstream release; Alpine/Debian/LibreELEC), Linux 6.18.70
           # (experimental, fork linux6-v0.1; Alpine/Debian/LibreELEC/Tiny Core),
           # Linux 5.15.227 (experimental, fork linux5-v0.1; Alpine), Linux
-          # 4.19.325 (experimental, fork linux4-v0.1; Alpine ext4) and Linux
-          # 3.18.140 (experimental, fork linux3-v0.1; Alpine ext4). Defaults:
+          # 4.19.325 (experimental, fork linux4-v0.1; Alpine ext4 and RubyOS
+          # ext4) and Linux 3.18.140 (experimental, fork linux3-v0.1; Alpine
+          # ext4). Defaults:
           # 7.3 debian, others alpine.
           mkdir -p vendor/kernels/linux-7.3/bundle vendor/kernels/linux-7.3/distro \
                    vendor/kernels/linux-6.18/bundle vendor/kernels/linux-6.18/distro
@@ -129,8 +130,9 @@ jobs:
             echo "::warning::release linux3-v0.1 assets unavailable; the start menu omits Linux 3.18 until they are published"
           fi
           rm -rf "$TMP3"
-          # Linux 4.19.325 (experimental, Alpine only, ext4 image): stage only
-          # when the fork release provides all three assets.
+          # Linux 4.19.325 (experimental, Alpine and RubyOS ext4 images): stage
+          # only when the fork release provides the three required assets; the
+          # RubyOS image is optional.
           BASE4=https://github.com/jpeckenpaugh/uk-lodolite-studio/releases/download/linux4-v0.1
           TMP4=$(mktemp -d)
           if curl -fsSL "$BASE4/unkernel-4.19.325.wasm" -o "$TMP4/unkernel.wasm" \
@@ -140,7 +142,13 @@ jobs:
             cp "$TMP4/unkernel.wasm" vendor/kernels/linux-4.19/bundle/unkernel.wasm
             cp "$TMP4/alpine.ext4" vendor/kernels/linux-4.19/distro/alpine.ext4
             cp "$TMP4/distros.json" vendor/kernels/linux-4.19/distro/distros.json
-            printf '%s\n' '{"id":"linux-4.19","label":"Linux 4.19.325","status":"experimental","note":"Linux 4.19 LTS backport (experimental, UP + SMP). Alpine 3.24 or the base shell.","defaultDistro":"alpine"}' > vendor/kernels/linux-4.19/meta.json
+            if curl -fsSL "$BASE4/rubyos-4.19.325.ext4" -o "$TMP4/rubyos.ext4"; then
+              cp "$TMP4/rubyos.ext4" vendor/kernels/linux-4.19/distro/rubyos.ext4
+              echo "including rubyos.ext4 (RubyOS) on Linux 4.19"
+            else
+              echo "::warning::release linux4-v0.1 asset rubyos-4.19.325.ext4 unavailable; Linux 4.19 omits RubyOS"
+            fi
+            printf '%s\n' '{"id":"linux-4.19","label":"Linux 4.19.325","status":"experimental","note":"Linux 4.19 LTS backport (experimental, UP + SMP). Alpine 3.24 (ext4), RubyOS or the base shell.","defaultDistro":"alpine"}' > vendor/kernels/linux-4.19/meta.json
           else
             rm -rf vendor/kernels/linux-4.19
             echo "::warning::release linux4-v0.1 assets unavailable; the start menu omits Linux 4.19 until they are published"
