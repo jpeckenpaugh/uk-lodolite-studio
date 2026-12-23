@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: MIT
+// Copyright (C) 2026 Pooya Parsa <pooya@pi0.io>
+// Wire's shared types: the room relay protocol (signal.ts), ids, room
+// validation, SDP/candidate checks and the WebRTC configuration used by
+// host.ts and viewer.ts.
+//
+// A room relay carries JSON messages of the shape WireMessage:
+//   { from: string, to?: string, kind: "hello"|"offer"|"answer"|"ice"|"bye", data?: unknown }
+// Clients ignore messages from themselves; a message with `to` is only for
+// that client (its id), and one without `to` is a broadcast to the room.
+// Offers and answers carry an RTCSessionDescriptionInit in `data`; ice
+// carries an RTCIceCandidateInit; hello and bye carry nothing.
+
+/** The room relay message kinds. */
+export type WireKind = "hello" | "offer" | "answer" | "ice" | "bye";
+
+/** One message on the room relay. */
+export interface WireMessage {
+	/** The sender's client id (signal layer sets it if missing). */
+	from: string;
+	/** The recipient's client id; absent for a broadcast. */
+	to?: string;
+	kind: WireKind;
+	/** SDP for offer/answer, RTCIceCandidateInit for ice. */
+	data?: unknown;
+}
+
+/** How the room relay is carried: a WebSocket server or same-browser BroadcastChannel. */
+export type SignalKind = "websocket" | "broadcast";
+
+/** A signal transport's connection state. */
+export type SignalStatus = "connecting" | "open" | "closed" | "error";
+
+/** One client's connection to a room relay (signal.ts). */
+export interface WireSignal {
+	/** This client's id in the room. */
+	readonly id: string;
+	kind: SignalKind;
+	status: SignalStatus;
+	send(msg: WireMessage): void;
+	close(): void;
+	/** Messages addressed to this client or broadcast (never its own). */
+	onMessage(fn: (msg: WireMessage) => void): () => void;
+	/** Status changes; called at once with the current status. */
+	onStatus(fn: (status: SignalStatus, detail?: string) => void): () => void;
+}
+
+/** What Wire captures: the browser's screen/tab picker, or the guest's display canvas. */
+export type CaptureMode = "screen" | "display";
+
+/** Valid room ids: URL-safe, 1 to 64 characters (the host makes 12 hex). */
+export const ROOM_RE = /^[A-Za-z0-9_-]{1,64}$/;
+export const isValidRoom = (s: string | null | undefined): s is string => !!s && ROOM_RE.test(s);
+
+/** Random lowercase hex id of `bytes` bytes (default 6 bytes: 12 characters). */
+export function randomId(bytes = 6): string {
+	const buf = new Uint8Array(bytes);
+	crypto.getRandomValues(buf);
+	let out = "";
+	for (const b of buf) out += b.toString(16).padStart(2, "0");
+	return out;
+}
+
+/** A fresh room id: 12 hex characters. */
+export const newRoomId = (): string => randomId(6);
+
+/** Public STUN servers for NAT traversal; media flows peer to peer. */
+export const RTC_CONFIG: RTCConfiguration = {
+	iceServers: [
+		{ urls: "stun:stun.l.google.com:19302" },
+		{ urls: "stun:stun.cloudflare.com:3478" },
+	],
+};
+
+/** Check an incoming SDP offer/answer (and its type when given). */
+export function isSessionDescription(data: unknown, type?: "offer" | "answer"): data is RTCSessionDescriptionInit {
+	if (!data || typeof data !== "object") return false;
+	const d = data as { type?: unknown; sdp?: unknown };
+	if (typeof d.sdp !== "string") return false;
+	return type ? d.type === type : d.type === "offer" || d.type === "answer";
+}
+
+/** Check an incoming trickled ICE candidate. */
+export function isIceCandidateInit(data: unknown): data is RTCIceCandidateInit {
+	if (!data || typeof data !== "object") return false;
+	const d = data as { candidate?: unknown; sdpMid?: unknown; sdpMLineIndex?: unknown };
+	if (typeof d.candidate !== "string") return false;
+	if (d.sdpMid !== undefined && d.sdpMid !== null && typeof d.sdpMid !== "string") return false;
+	if (d.sdpMLineIndex !== undefined && d.sdpMLineIndex !== null && typeof d.sdpMLineIndex !== "number") return false;
+	return true;
+}

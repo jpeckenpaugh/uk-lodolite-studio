@@ -78,7 +78,12 @@ their top):
   log whether to follow new lines), `sysapps.ts` (the Settings and System windows),
   `launcher.ts` (how an app runs), `docs.ts` (the Docs window: the docs
   site in a credentialless iframe, in the page's theme), `installer.ts` (an app's install, out
-  of sight), `showcase.ts`.
+  of sight), `showcase.ts`, `wire.ts` (the Wire window: share this session
+  read-only over WebRTC, `wire/` has capture, signaling and host/viewer
+  sessions; `?wire=<room>` in `entry.ts` opens `wire-viewer.tsx` without
+  booting the kernel; `KW_WIRE` or `?wireSignal=` selects the WebSocket
+  relay in `cloudflare/wire/`, else `BroadcastChannel` for same-browser
+  tabs).
 - `apps/`: the launcher's apps (Launcher, below); `apps/sdlwl.ts`,
   `apps/xkms.ts` and `apps/xwl.ts` are what the SDL Wayland games, the
   apps on X on the DRM device and the Xwayland apps share.
@@ -104,7 +109,7 @@ their top):
   collapses to a drawer in narrow windows), `Settings.tsx`, `Options.tsx`,
   `DesktopSettings.tsx`, `SystemInfo.tsx`, `Overview.tsx`, `About.tsx`,
   `Display.tsx` and `Pad.tsx` (the display's content: rotation, mouse and
-  touch input, touch controls), `Preview.tsx` (the Browser's content), `Docs.tsx` (the Docs window's),
+  touch input, touch controls), `Preview.tsx` (the Browser's content), `Docs.tsx` (the Docs window's), `Wire.tsx` (the Wire window's body),
   `WaylandOutput.tsx`, `Dialog.tsx`, `Overlays.tsx` (the confirm and paste
   dialogs, the Resume card, the toast), `icons.tsx`.
 

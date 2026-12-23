@@ -20,6 +20,9 @@
 // KW_WISP=<url>[,<url>...]: the page's default Wisp servers (__KW_WISP__,
 // src/net.ts) instead of the project's, which refuses other origins; a
 // relative URL (/wisp/) is on the page's own origin.
+// KW_WIRE=<url>: the Wire session-sharing signal server (__KW_WIRE__,
+// src/wire/signal.ts), a ws/wss URL or a relative path; empty for
+// same-browser BroadcastChannel signaling only.
 //
 // The guest GL renderer (virgl.mjs and virgl.wasm, only with the page's GL
 // option) and the Vulkan translator (kwvk-naga.wasm, only with the Vulkan
@@ -190,7 +193,7 @@ export default defineConfig({
 			name: "unkernel:build-info",
 			async config(_, { command }) {
 				const wisp = (process.env.KW_WISP ?? "").split(",").map((s) => s.trim()).filter(Boolean);
-				return { define: { __KW_BUILD__: JSON.stringify(await buildInfo(command === "serve")), __KW_WISP__: JSON.stringify(wisp) } };
+				return { define: { __KW_BUILD__: JSON.stringify(await buildInfo(command === "serve")), __KW_WISP__: JSON.stringify(wisp), __KW_WIRE__: JSON.stringify(process.env.KW_WIRE ?? "") } };
 			},
 		},
 		// src/sdk.ts's kernelUrl and kernelSmpUrl, glUrl and vkShaderUrl, and

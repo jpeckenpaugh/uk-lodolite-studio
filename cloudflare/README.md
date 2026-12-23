@@ -1,8 +1,8 @@
 # Cloudflare Workers for uk.lodolite.studio
 
-Two Workers live here. GitHub Pages still serves the static build; without
-these Workers the page boots inline/single-CPU and the guest has no network on
-`uk.lodolite.studio`.
+Three Workers live here. GitHub Pages still serves the static build; without
+these Workers the page boots inline/single-CPU, the guest has no network on
+`uk.lodolite.studio`, and Wire session sharing has no signaling relay.
 
 ## 1. `headers/` — cross-origin isolation + image validators in front of GitHub Pages
 
@@ -88,6 +88,41 @@ This fork also clears `DEFAULT_ROUTES` in `web/src/config.ts`: the project's
 `mirror.unkernel.dev` answers `uk.lodolite.studio` with `403 Origin not
 allowed`, so guest HTTP goes through the Wisp Worker by default (equivalent to
 `?routes=0` upstream).
+
+## 3. `wire/` — Wire WebRTC signaling at `wire.lodolite.studio`
+
+Wire shares a session between browsers with a WebRTC mesh. This Worker only
+relays the signaling messages (no media or session data goes through it;
+WebRTC is peer-to-peer). Peers connect to
+`wss://wire.lodolite.studio/?room=<room>&id=<id>` and exchange JSON messages
+`{ from, to?, kind, data? }` with kinds `hello`, `offer`, `answer`, `ice` and
+`bye`. A message with `to` is delivered only to that peer in the same room;
+without `to` it is broadcast to the other peers in the room. The Worker sets
+`from` to the sender's connection id.
+
+Each room is a Durable Object (`WireRoom`, binding `WIRE_ROOM`) that maps peer
+ids to WebSockets and cleans them up on close. Non-WebSocket requests get 426,
+missing or invalid `room`/`id` get 400, and a disallowed `Origin` gets 403
+(requests without `Origin`, such as Node tests, are allowed). Malformed
+messages are ignored and messages are capped at 256 KiB.
+
+```sh
+cd cloudflare/wire
+npx wrangler deploy         # creates the custom domain/DNS for wire.lodolite.studio
+```
+
+`wrangler.toml` sets `ALLOWED_ORIGINS`. The site build uses it via `KW_WIRE` in
+`.github/workflows/pages.yml`:
+
+```yaml
+KW_WIRE: "wss://wire.lodolite.studio/"
+```
+
+or at runtime with `?wireSignal=`. Without a signaling URL the page falls back
+to `BroadcastChannel` between tabs of the same browser. To test against the
+Worker locally, run `npx wrangler dev` in `cloudflare/wire` and point the page
+at it with `?wireSignal=ws://localhost:8787/` (add the page's origin to
+`ALLOWED_ORIGINS` if needed).
 
 ## Cloudflare compression and `.zip`
 

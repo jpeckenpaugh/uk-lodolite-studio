@@ -139,6 +139,8 @@ jobs:
           KW_DISTRO_SUFFIX: ".v3.zip"
           # Guest network through the Cloudflare Wisp Worker (cloudflare/wisp).
           KW_WISP: "wss://wisp.lodolite.studio/"
+          # Wire signaling through the Cloudflare Wire Worker (cloudflare/wire).
+          KW_WIRE: "wss://wire.lodolite.studio/"
         run: |
           pnpm build:web
           echo uk.lodolite.studio > web/.output/public/CNAME

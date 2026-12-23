@@ -1,4 +1,6 @@
-// Page entry: with a multi-kernel catalog (vendor/kernels; staged by
+// Page entry: with ?wire=<room> (or /wire?room=<room>) show the standalone
+// read-only Wire viewer and stop here (no chooser, desktop, kernel or
+// preflight). Otherwise: with a multi-kernel catalog (vendor/kernels; staged by
 // pages.yml in production and usable locally in dev) and no kernel chosen yet
 // (?kernel= or the saved choice), show the chooser first and load the app
 // only after the user picks. ?choose=1 opens it again; ?boot=1 skips it. A
@@ -6,12 +8,19 @@
 import { kernelCatalog } from "virtual:unkernel-kernel";
 
 const params = new URLSearchParams(location.search);
-let saved: string | null = null;
-try { saved = localStorage.getItem("kw.kernel"); } catch { /* storage blocked */ }
-const hasChoice = params.has("kernel") || (!!saved && kernelCatalog.some((k) => k.id === saved));
-if (kernelCatalog.length > 1 && (params.get("choose") === "1" || (!hasChoice && params.get("boot") !== "1"))) {
-	const { showChooser } = await import("./chooser.ts");
-	showChooser(kernelCatalog, params);
+const path = location.pathname.replace(/\/+$/, "");
+const wireRoom = params.get("wire") || (path === "/wire" ? params.get("room") : null);
+if (wireRoom && /^[A-Za-z0-9_-]{1,64}$/.test(wireRoom)) {
+	const { startWireViewer } = await import("./wire-viewer.tsx");
+	startWireViewer(wireRoom);
 } else {
-	await import("./main.tsx");
+	let saved: string | null = null;
+	try { saved = localStorage.getItem("kw.kernel"); } catch { /* storage blocked */ }
+	const hasChoice = params.has("kernel") || (!!saved && kernelCatalog.some((k) => k.id === saved));
+	if (kernelCatalog.length > 1 && (params.get("choose") === "1" || (!hasChoice && params.get("boot") !== "1"))) {
+		const { showChooser } = await import("./chooser.ts");
+		showChooser(kernelCatalog, params);
+	} else {
+		await import("./main.tsx");
+	}
 }
