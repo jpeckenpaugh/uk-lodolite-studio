@@ -89,3 +89,56 @@ export function isIceCandidateInit(data: unknown): data is RTCIceCandidateInit {
 	if (d.sdpMLineIndex !== undefined && d.sdpMLineIndex !== null && typeof d.sdpMLineIndex !== "number") return false;
 	return true;
 }
+
+// ---- remote control ---------------------------------------------------------
+// Remote control runs over a reliable, ordered WebRTC DataChannel labelled
+// "wire-control" on the same RTCPeerConnection as the video. The host grants
+// it to one viewer at a time; messages are JSON objects of the types below.
+// The viewer requests it, the host approves or denies the request (or
+// revokes it later), and while granted the viewer sends guest input events.
+
+/** The guest's input devices (evdev) currently open, as reported to viewers. */
+export interface RemoteInputState {
+	keyboard: boolean;
+	/** The relative mouse. */
+	mouse: boolean;
+	/** The absolute pointer (tablet). */
+	tablet: boolean;
+}
+
+/** Where a viewer's remote-control request stands. */
+export type ViewerControlPhase = "none" | "requesting" | "granted" | "denied" | "revoked";
+
+/** A viewer's remote-control state. */
+export interface ViewerControlState {
+	phase: ViewerControlPhase;
+	message?: string;
+}
+
+/** The host's remote-control state: one pending request and one controller. */
+export interface HostControlState {
+	/** Viewer id awaiting the host's decision, or null. */
+	pending: string | null;
+	/** Viewer id granted control, or null. */
+	controller: string | null;
+}
+
+/** The DataChannel label remote control uses. */
+export const WIRE_CONTROL_CHANNEL = "wire-control";
+
+/** A message a viewer sends to the host over the control channel. */
+export type ViewerControlMessage =
+	| { type: "control-request" }
+	| { type: "control-release" }
+	| { type: "input-key"; code: string; down: boolean }
+	| { type: "input-pointer"; x: number; y: number }
+	| { type: "input-move"; dx: number; dy: number }
+	| { type: "input-button"; button: number; down: boolean }
+	| { type: "input-wheel"; delta: number };
+
+/** A message the host sends to a viewer over the control channel. */
+export type HostControlMessage =
+	| { type: "control-granted" }
+	| { type: "control-denied"; reason?: string }
+	| { type: "control-revoked"; reason?: string }
+	| ({ type: "input-state" } & RemoteInputState);

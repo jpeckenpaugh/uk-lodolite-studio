@@ -131,10 +131,12 @@ overlayfs, behaves as it does on a server, because it runs the same code.
 - **[Write graphics and sound programs](#display-input-and-sound)** against
   `/dev/fb0`, evdev and ALSA. Try `glimmer`, a tiny game with sound.
 - **Share a session with Wire**: open Wire from the Dock (or `Ctrl-A v`),
-  share the browser tab/screen or the guest display, and send the read-only
-  link to viewers. The stream is peer-to-peer WebRTC; `KW_WIRE` or
-  `?wireSignal=` selects the signaling relay (`cloudflare/wire`), and without
-  one the link works across tabs of the same browser via `BroadcastChannel`.
+  share the browser tab/screen or the guest display, and send the link to
+  viewers. The stream is peer-to-peer WebRTC; `KW_WIRE` or `?wireSignal=`
+  selects the signaling relay (`cloudflare/wire`), and without one the link
+  works across tabs of the same browser via `BroadcastChannel`. Viewers are
+  read-only by default; a viewer can request control of the guest display's
+  keyboard and mouse, which the host approves, revokes, or denies.
 - **[Embed Linux in your app](#-use-it-from-javascript)** with a
   zero-dependency TypeScript SDK, published as
   [`unkernel`](https://www.npmjs.com/package/unkernel). The same kernel file

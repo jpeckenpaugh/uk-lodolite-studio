@@ -52,7 +52,8 @@
 //   program has the evdev keyboard open, keys go there (by KeyboardEvent.code)
 //   and never to a terminal; another focused window (a terminal, a dialog's
 //   fields) keeps its keys. Fields outside the terminals (the soft keyboard's
-//   input among them) keep theirs too. A release goes to the guest whenever
+//   input among them) keep theirs too. A Wire viewer granted remote control
+//   (wire/control.ts) pauses local guest input; page shortcuts stay. A release goes to the guest whenever
 //   it saw the press, and losing the focus (or the page losing it) releases
 //   every held key and button and leaves pointer lock. On Apple devices the
 //   browser sends no keyup for a key released while ⌘ is held: the keys
@@ -74,6 +75,7 @@ import { useSyncExternalStore } from "react";
 import { ui$, type PadLayout, type TouchMode } from "./store.ts";
 import { store } from "./prefs.ts";
 import { wm, wm$, type Geom, type WmState } from "./wm.ts";
+import { isRemoteControlActive } from "./wire/control.ts";
 
 export interface DisplayUiOptions {
 	/** The kernel: inline, or in a worker (?worker=1). */
@@ -299,7 +301,7 @@ export const useFullscreen = (): boolean => useSyncExternalStore(onFsChange, () 
 // ---- the window ---------------------------------------------------------------
 /** Let go of everything the guest holds from the page: keys, buttons, pointer lock. */
 function letGo(): void {
-	evdev()?.releaseAll();
+	if (!isRemoteControlActive()) evdev()?.releaseAll();
 	if (pointerLocked()) document.exitPointerLock();
 }
 
@@ -376,6 +378,11 @@ export function createDisplayUi(opts: DisplayUiOptions): DisplayUi {
 	function onKey(e: KeyboardEvent) {
 		const ev = evdev();
 		if (!ev) return;
+		// A remote viewer has control of the guest: local keys are the host's.
+		if (isRemoteControlActive()) {
+			cmdKeys.clear();
+			return;
+		}
 		const code = domCodeToLinux(e.code);
 		const down = e.type === "keydown";
 		if (!down && e.key === "Meta" && !e.metaKey) {
@@ -405,7 +412,10 @@ export function createDisplayUi(opts: DisplayUiOptions): DisplayUi {
 	}
 	window.addEventListener("keydown", onKey, true);
 	window.addEventListener("keyup", onKey, true);
-	window.addEventListener("blur", () => { cmdKeys.clear(); evdev()?.releaseAll(); });
+	window.addEventListener("blur", () => {
+		cmdKeys.clear();
+		if (!isRemoteControlActive()) evdev()?.releaseAll();
+	});
 	// The page or the workspace resized: the box the window would open at (or a maximized one) changes.
 	window.addEventListener("resize", offerSize);
 	let area = wm$.get().area, compact = wm$.get().compact;
