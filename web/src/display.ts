@@ -82,6 +82,8 @@ export interface DisplayUiOptions {
 	vm: () => KernelInstance | WorkerKernel | null;
 	/** Show the touch overlay (a touch device). */
 	touch: boolean;
+	/** RubyOS: open the Display window maximized and offer it the viewport's shape. */
+	rubyos?: boolean;
 	/** Type into the guest console. */
 	sendTty: (s: string) => void;
 	/** The terminal is in application cursor mode (arrows as ESC O x). */
@@ -195,10 +197,29 @@ function coverSize(): { w: number; h: number } | null {
 	return fsElement() ? { w, h } : null;
 }
 
+/**
+ * RubyOS's kwfb buffer is at most 1M pixels (kwfb halves a larger mode by an
+ * integer). Scale the viewport's content box down keeping its shape so RubyOS
+ * draws at the viewport's aspect and its own responsive rules (Gfx.mobile <=
+ * 480 px, WM#compact_viewport? <= 768 px) pick Mobile, Tablet or Desktop.
+ */
+const RUBYOS_MAX_PIXELS = 1024 * 1024;
+function rubyosBox(box: { w: number; h: number }): { w: number; h: number } {
+	let w = Math.max(1, Math.floor(box.w)), h = Math.max(1, Math.floor(box.h));
+	if (w * h > RUBYOS_MAX_PIXELS) {
+		const s = Math.sqrt(RUBYOS_MAX_PIXELS / (w * h));
+		w = Math.max(1, Math.floor(w * s));
+		h = Math.max(1, Math.floor(h * s));
+		while (w * h > RUBYOS_MAX_PIXELS) h--;
+	}
+	return { w, h };
+}
+
 /** The content box the window would have if it opened now (shown and focused). */
 function predicted(): { w: number; h: number } {
 	const s = wm$.get(), area = areaOf(s);
 	if (s.compact) return coverSize() ?? { w: area.w, h: area.h - stripH() };
+	if (current?.rubyos) return { w: area.w, h: area.h - titleH() };
 	const g = openGeom(area);
 	if (g.maximized) return { w: area.w, h: area.h - titleH() };
 	return { w: Math.min(g.w, area.w) - 2 * BORDER, h: Math.min(g.h, area.h) - titleH() - 2 * BORDER };
@@ -324,6 +345,7 @@ function focusContent(): void {
 function openWindow(): void {
 	if (wm.get(DISPLAY_WIN)) { wm.focus(DISPLAY_WIN); return; }
 	const g = openGeom(areaOf(wm$.get()));
+	if (current?.rubyos) g.maximized = true;
 	wm.open({
 		id: DISPLAY_WIN, meta: DISPLAY, dockId: "dock-display",
 		content: displayHost(), ...g, minW: 200, minH: 150,
@@ -436,6 +458,7 @@ export function createDisplayUi(opts: DisplayUiOptions): DisplayUi {
 				if (wm.isVisible(DISPLAY_WIN)) box = lastShown = { w: host.clientWidth, h: host.clientHeight };
 				else if (lastShown) box = lastShown;
 			}
+			if (opts.rubyos) box = rubyosBox(box);
 			return { width: Math.max(1, Math.floor(box.w)), height: Math.max(1, Math.floor(box.h)), dpi: 96 };
 		},
 		onDisplay(mode) {

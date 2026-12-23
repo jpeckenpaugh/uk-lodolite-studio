@@ -177,7 +177,7 @@ export function start(): void {
 
 	// --- display and input (kwfb, kwinput; ?display=0 turns them off): display.ts --------------
 	const display = createDisplayUi({
-		vm: () => (vm instanceof KernelInstance || vm instanceof WorkerKernel ? vm : null), touch: cfg.mobile, sendTty: (s) => KW.term?.send(s),
+		vm: () => (vm instanceof KernelInstance || vm instanceof WorkerKernel ? vm : null), touch: cfg.mobile, rubyos: cfg.guest === "rubyos", sendTty: (s) => KW.term?.send(s),
 		appCursor: () => !!KW.term?.appCursor(),
 		focusTerminal: () => KW.term?.focus(),
 	});
