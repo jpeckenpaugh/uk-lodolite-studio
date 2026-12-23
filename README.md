@@ -137,7 +137,9 @@ overlayfs, behaves as it does on a server, because it runs the same code.
   works across tabs of the same browser via `BroadcastChannel`. Viewers are
   read-only by default; a viewer can request control of the guest display's
   keyboard and mouse (or the focused terminal's keyboard when no display app
-  is open), which the host approves, revokes, or denies.
+  is open), which the host approves, revokes, or denies, or request a guest
+  terminal: a separate shell on its own pty streamed to the viewer's browser
+  terminal.
 - **[Embed Linux in your app](#-use-it-from-javascript)** with a
   zero-dependency TypeScript SDK, published as
   [`unkernel`](https://www.npmjs.com/package/unkernel). The same kernel file

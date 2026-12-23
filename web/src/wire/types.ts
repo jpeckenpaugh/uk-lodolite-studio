@@ -153,3 +153,48 @@ export type HostControlMessage =
 	| { type: "control-denied"; reason?: string }
 	| { type: "control-revoked"; reason?: string }
 	| ({ type: "input-state" } & RemoteInputState);
+
+// ---- terminal access --------------------------------------------------------
+// Terminal access runs over a second reliable, ordered WebRTC DataChannel
+// labelled "wire-terminal" on the same RTCPeerConnection. The host grants it
+// to one viewer at a time, independent of remote control. On the channel,
+// binary messages are raw pty output from host to viewer; string messages are
+// JSON control and input (the types below).
+
+/** The DataChannel label terminal access uses. */
+export const WIRE_TERMINAL_CHANNEL = "wire-terminal";
+
+/** Where a viewer's terminal request stands. */
+export type ViewerTerminalPhase = "none" | "requesting" | "granted" | "denied" | "revoked" | "ended" | "error";
+
+/** A viewer's terminal state. */
+export interface ViewerTerminalState {
+	phase: ViewerTerminalPhase;
+	message?: string;
+	/** The pty's initial size once granted. */
+	cols?: number;
+	rows?: number;
+}
+
+/** The host's terminal state: one pending request and one active terminal viewer. */
+export interface HostTerminalState {
+	/** Viewer id awaiting the host's decision, or null. */
+	pending: string | null;
+	/** Viewer id with the active terminal, or null. */
+	active: string | null;
+}
+
+/** A message a viewer sends to the host over the terminal channel. */
+export type ViewerTerminalMessage =
+	| { type: "terminal-request" }
+	| { type: "terminal-release" }
+	| { type: "terminal-input"; data: string }
+	| { type: "terminal-resize"; cols: number; rows: number };
+
+/** A message the host sends to a viewer over the terminal channel. */
+export type HostTerminalMessage =
+	| { type: "terminal-granted"; cols: number; rows: number }
+	| { type: "terminal-denied"; reason?: string }
+	| { type: "terminal-revoked"; reason?: string }
+	| { type: "terminal-ended"; message?: string; code?: number | null; signal?: number | null }
+	| { type: "terminal-error"; message: string };

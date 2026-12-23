@@ -18,8 +18,13 @@
 // keyboard, pointer, button and wheel input messages. The viewer's snapshot
 // carries the control phase (plus any message) and the guest's open input
 // devices reported by the host.
-import { RTC_CONFIG, WIRE_CONTROL_CHANNEL, isIceCandidateInit, isSessionDescription, randomId } from "./types.ts";
-import type { RemoteInputState, SignalKind, SignalStatus, ViewerControlMessage, ViewerControlState, WireKeyModifiers, WireMessage, WireSignal } from "./types.ts";
+//
+// Terminal access uses a second ordered "wire-terminal" DataChannel. The
+// viewer requests a guest shell; once granted it sends JSON input/resize
+// messages and receives raw pty output as binary messages. Its snapshot
+// carries the terminal phase, message and initial size.
+import { RTC_CONFIG, WIRE_CONTROL_CHANNEL, WIRE_TERMINAL_CHANNEL, isIceCandidateInit, isSessionDescription, randomId } from "./types.ts";
+import type { RemoteInputState, SignalKind, SignalStatus, ViewerControlMessage, ViewerControlState, ViewerTerminalMessage, ViewerTerminalState, WireKeyModifiers, WireMessage, WireSignal } from "./types.ts";
 import { createSignal } from "./signal.ts";
 
 export type ViewerPhase = "waiting" | "connected" | "ended" | "disconnected" | "error";
@@ -34,6 +39,8 @@ export interface ViewerSnapshot {
 	signalKind: SignalKind;
 	/** Remote-control request/grant state. */
 	control: ViewerControlState;
+	/** Terminal-access request/grant state. */
+	terminal: ViewerTerminalState;
 	/** The guest's input devices currently open. */
 	input: RemoteInputState;
 }
@@ -63,6 +70,16 @@ export interface ViewerSession {
 	sendButton(button: number, down: boolean): void;
 	/** Wheel clicks, positive = up/away. */
 	sendWheel(delta: number): void;
+	/** Ask the host for a guest shell terminal. */
+	requestTerminal(): void;
+	/** Give up requesting/held terminal access. */
+	releaseTerminal(): void;
+	/** Send input bytes to the guest shell (while granted). */
+	sendTerminalInput(data: string): void;
+	/** Set the shell's terminal size (while granted). */
+	resizeTerminal(cols: number, rows: number): void;
+	/** Subscribe to raw terminal output chunks; returns an unsubscribe function. */
+	onTerminalData(fn: (chunk: Uint8Array) => void): () => void;
 	/** Reset and connect again (the viewer UI's Reconnect). */
 	retry(): void;
 	stop(): void;
@@ -73,6 +90,9 @@ const RECONNECT_MS = 2000;
 const MAX_CODE = 64;
 const MAX_MOVE = 2000;
 const MAX_WHEEL = 10;
+const MAX_TERMINAL_INPUT = 65536;
+const MIN_TERM_SIZE = 2;
+const MAX_TERM_SIZE = 500;
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 const emptyInput = (): RemoteInputState => ({ keyboard: false, mouse: false, tablet: false });
 
@@ -98,10 +118,18 @@ export function startViewerSession(opts: ViewerOptions): ViewerSession {
 	let input: RemoteInputState = emptyInput();
 	let controlChannel: RTCDataChannel | null = null;
 	let controlPending = false;
-	let snap: ViewerSnapshot = { room, phase, status, stream, signalKind, control, input };
+	let terminal: ViewerTerminalState = { phase: "none" };
+	let terminalChannel: RTCDataChannel | null = null;
+	let terminalPending = false;
+	const terminalDataHandlers = new Set<(chunk: Uint8Array) => void>();
+	/** Output that arrived before the viewer UI subscribed (e.g. the first shell prompt). */
+	const terminalBacklog: Uint8Array[] = [];
+	let terminalBacklogBytes = 0;
+	const MAX_TERMINAL_BACKLOG = 256 * 1024;
+	let snap: ViewerSnapshot = { room, phase, status, stream, signalKind, control, terminal, input };
 
 	const emit = (): void => {
-		snap = { room, phase, status, stream, signalKind, control, input };
+		snap = { room, phase, status, stream, signalKind, control, terminal, input };
 		for (const fn of [...listeners]) {
 			try { fn(); } catch (e) { console.error("[wire] viewer listener failed", e); }
 		}
@@ -290,8 +318,175 @@ export function startViewerSession(opts: ViewerOptions): ViewerSession {
 		sendControlMessage(channel, { type: "input-wheel", delta: clamp(delta, -MAX_WHEEL, MAX_WHEEL) });
 	}
 
+	// ---- terminal access ----------------------------------------------------
+	function sendTerminalMessage(channel: RTCDataChannel, msg: ViewerTerminalMessage): boolean {
+		if (channel.readyState !== "open") return false;
+		try {
+			channel.send(JSON.stringify(msg));
+			return true;
+		} catch {
+			return false;
+		}
+	}
+	function clearTerminalBacklog(): void {
+		terminalBacklog.length = 0;
+		terminalBacklogBytes = 0;
+	}
+	function resetTerminal(): void {
+		terminalPending = false;
+		terminal = { phase: "none" };
+		clearTerminalBacklog();
+	}
+	function closeTerminalChannel(): void {
+		const channel = terminalChannel;
+		terminalChannel = null;
+		if (!channel) return;
+		channel.onopen = null;
+		channel.onmessage = null;
+		channel.onclose = null;
+		channel.onerror = null;
+		try { channel.close(); } catch { /* already closed */ }
+	}
+	function flushTerminalRequest(channel: RTCDataChannel): void {
+		if (terminalChannel !== channel || !terminalPending || terminal.phase !== "requesting") return;
+		if (channel.readyState !== "open") return;
+		if (sendTerminalMessage(channel, { type: "terminal-request" })) terminalPending = false;
+	}
+	function handleTerminalMessage(raw: string): void {
+		let data: unknown;
+		try { data = JSON.parse(raw); } catch { return; }
+		if (!data || typeof data !== "object") return;
+		const m = data as Record<string, unknown>;
+		if (m.type === "terminal-granted") {
+			if (typeof m.cols !== "number" || !Number.isInteger(m.cols) || m.cols < MIN_TERM_SIZE || m.cols > MAX_TERM_SIZE) return;
+			if (typeof m.rows !== "number" || !Number.isInteger(m.rows) || m.rows < MIN_TERM_SIZE || m.rows > MAX_TERM_SIZE) return;
+			terminalPending = false;
+			clearTerminalBacklog();
+			terminal = { phase: "granted", cols: m.cols, rows: m.rows };
+			emit();
+		} else if (m.type === "terminal-denied") {
+			terminalPending = false;
+			terminal = typeof m.reason === "string" ? { phase: "denied", message: m.reason } : { phase: "denied" };
+			emit();
+		} else if (m.type === "terminal-revoked") {
+			terminalPending = false;
+			terminal = typeof m.reason === "string" ? { phase: "revoked", message: m.reason } : { phase: "revoked" };
+			emit();
+		} else if (m.type === "terminal-ended") {
+			terminalPending = false;
+			terminal = typeof m.message === "string" ? { phase: "ended", message: m.message } : { phase: "ended" };
+			emit();
+		} else if (m.type === "terminal-error") {
+			terminalPending = false;
+			terminal = { phase: "error", message: typeof m.message === "string" ? m.message : "Terminal error" };
+			emit();
+		}
+	}
+	function attachTerminalChannel(channel: RTCDataChannel): void {
+		if (terminalChannel) closeTerminalChannel();
+		terminalChannel = channel;
+		channel.binaryType = "arraybuffer";
+		channel.onopen = () => {
+			if (terminalChannel !== channel || stopped) return;
+			flushTerminalRequest(channel);
+		};
+		channel.onmessage = (ev) => {
+			if (terminalChannel !== channel || stopped) return;
+			const data: unknown = ev.data;
+			if (typeof data === "string") {
+				handleTerminalMessage(data);
+				return;
+			}
+			const deliver = (chunk: Uint8Array): void => {
+				if (terminalChannel !== channel || stopped || chunk.byteLength === 0) return;
+				if (terminalDataHandlers.size === 0) {
+					// Keep early output until the viewer terminal mounts and subscribes.
+					terminalBacklog.push(chunk);
+					terminalBacklogBytes += chunk.byteLength;
+					while (terminalBacklogBytes > MAX_TERMINAL_BACKLOG && terminalBacklog.length > 1) {
+						const old = terminalBacklog.shift()!;
+						terminalBacklogBytes -= old.byteLength;
+					}
+					return;
+				}
+				for (const fn of [...terminalDataHandlers]) {
+					try { fn(chunk); } catch (e) { console.error("[wire] terminal data handler failed", e); }
+				}
+			};
+			if (data instanceof ArrayBuffer) {
+				deliver(new Uint8Array(data));
+			} else if (ArrayBuffer.isView(data)) {
+				const view = data as ArrayBufferView;
+				deliver(new Uint8Array(view.buffer, view.byteOffset, view.byteLength));
+			} else if (typeof Blob !== "undefined" && data instanceof Blob) {
+				void data.arrayBuffer().then((buf) => deliver(new Uint8Array(buf))).catch(() => {});
+			}
+		};
+		channel.onclose = () => {
+			if (terminalChannel !== channel) return;
+			terminalChannel = null;
+			let changed = false;
+			if (terminalPending || terminal.phase === "requesting") {
+				terminalPending = false;
+				terminal = { phase: "none" };
+				changed = true;
+			} else if (terminal.phase === "granted") {
+				terminal = { phase: "revoked", message: "Terminal connection closed" };
+				changed = true;
+			}
+			if (changed) emit();
+		};
+		channel.onerror = () => { /* close follows */ };
+		if (channel.readyState === "open") flushTerminalRequest(channel);
+	}
+	function requestTerminal(): void {
+		if (stopped || phase === "ended") return;
+		if (terminal.phase === "requesting" || terminal.phase === "granted") return;
+		terminalPending = true;
+		terminal = { phase: "requesting" };
+		emit();
+		const channel = terminalChannel;
+		if (channel && sendTerminalMessage(channel, { type: "terminal-request" })) terminalPending = false;
+	}
+	function releaseTerminal(): void {
+		if (stopped) return;
+		const channel = terminalChannel;
+		if (channel && channel.readyState === "open") sendTerminalMessage(channel, { type: "terminal-release" });
+		terminalPending = false;
+		terminal = { phase: "none" };
+		emit();
+	}
+	function sendTerminalInput(data: string): void {
+		if (terminal.phase !== "granted") return;
+		const channel = terminalChannel;
+		if (!channel || channel.readyState !== "open") return;
+		if (typeof data !== "string" || data.length > MAX_TERMINAL_INPUT) return;
+		sendTerminalMessage(channel, { type: "terminal-input", data });
+	}
+	function resizeTerminal(cols: number, rows: number): void {
+		if (terminal.phase !== "granted") return;
+		const channel = terminalChannel;
+		if (!channel || channel.readyState !== "open") return;
+		if (!Number.isInteger(cols) || cols < MIN_TERM_SIZE || cols > MAX_TERM_SIZE) return;
+		if (!Number.isInteger(rows) || rows < MIN_TERM_SIZE || rows > MAX_TERM_SIZE) return;
+		sendTerminalMessage(channel, { type: "terminal-resize", cols, rows });
+	}
+	function onTerminalData(fn: (chunk: Uint8Array) => void): () => void {
+		if (typeof fn !== "function") return () => {};
+		terminalDataHandlers.add(fn);
+		if (terminalBacklog.length) {
+			const queued = terminalBacklog.splice(0);
+			terminalBacklogBytes = 0;
+			for (const chunk of queued) {
+				try { fn(chunk); } catch (e) { console.error("[wire] terminal data handler failed", e); }
+			}
+		}
+		return () => { terminalDataHandlers.delete(fn); };
+	}
+
 	function closePc(): void {
 		closeControlChannel();
+		closeTerminalChannel();
 		if (pc) {
 			pc.onicecandidate = null;
 			pc.ontrack = null;
@@ -333,6 +528,7 @@ export function startViewerSession(opts: ViewerOptions): ViewerSession {
 			pendingCandidates = [];
 			closePc();
 			resetControl();
+			resetTerminal();
 			phase = "disconnected";
 			status = "Disconnected/reconnecting…";
 			emit();
@@ -348,6 +544,7 @@ export function startViewerSession(opts: ViewerOptions): ViewerSession {
 		pendingCandidates = [];
 		closePc();
 		resetControl();
+		resetTerminal();
 		phase = "disconnected";
 		status = "Disconnected/reconnecting…";
 		emit();
@@ -359,6 +556,7 @@ export function startViewerSession(opts: ViewerOptions): ViewerSession {
 		clearReconnect();
 		closePc();
 		resetControl();
+		resetTerminal();
 		hostId = null;
 		offerReceived = false;
 		pendingCandidates = [];
@@ -406,6 +604,7 @@ export function startViewerSession(opts: ViewerOptions): ViewerSession {
 		} else {
 			resetControl();
 		}
+		resetTerminal();
 		phase = "waiting";
 		status = "Waiting for host…";
 		stream = null;
@@ -422,8 +621,8 @@ export function startViewerSession(opts: ViewerOptions): ViewerSession {
 		pc = next;
 		next.ondatachannel = (ev) => {
 			if (pc !== next || stopped) return;
-			if (ev.channel.label !== WIRE_CONTROL_CHANNEL) return;
-			attachControlChannel(ev.channel);
+			if (ev.channel.label === WIRE_CONTROL_CHANNEL) attachControlChannel(ev.channel);
+			else if (ev.channel.label === WIRE_TERMINAL_CHANNEL) attachTerminalChannel(ev.channel);
 		};
 		const remote = new MediaStream();
 		next.ontrack = (ev) => {
@@ -446,6 +645,7 @@ export function startViewerSession(opts: ViewerOptions): ViewerSession {
 				update({ phase: "connected", status: "Connected" });
 			} else if (st === "disconnected") {
 				resetControl();
+				resetTerminal();
 				update({ phase: "disconnected", status: "Disconnected/reconnecting…" });
 				scheduleReconnect();
 			} else if (st === "failed" || st === "closed") {
@@ -540,6 +740,7 @@ export function startViewerSession(opts: ViewerOptions): ViewerSession {
 		pendingCandidates = [];
 		closePc();
 		resetControl();
+		resetTerminal();
 		closeSignal();
 		phase = "waiting";
 		status = "Waiting for host…";
@@ -558,6 +759,7 @@ export function startViewerSession(opts: ViewerOptions): ViewerSession {
 		} catch { /* closed */ }
 		closePc();
 		resetControl();
+		resetTerminal();
 		closeSignal();
 		phase = "ended";
 		status = "Disconnected";
@@ -581,6 +783,11 @@ export function startViewerSession(opts: ViewerOptions): ViewerSession {
 		sendMove,
 		sendButton,
 		sendWheel,
+		requestTerminal,
+		releaseTerminal,
+		sendTerminalInput,
+		resizeTerminal,
+		onTerminalData,
 		retry,
 		stop,
 	};

@@ -13,8 +13,14 @@
 //   host approves a remote-control request (#wire-allow-control /
 //   #wire-deny-control, live.control.pending). While a viewer has control
 //   (#wire-revoke-control) the guest display ignores local input; otherwise
-//   #wire-control-idle says viewers are read-only. A new pending viewer is
-//   announced with KW.ui.toast when available.
+//   #wire-control-idle says viewers are read-only.
+//   Terminal access is independent of remote control: the host's
+//   live.terminal state shows the active viewer's guest shell
+//   (#wire-terminal-active, #wire-terminal-revoke) or a pending request
+//   (#wire-terminal-request with #wire-terminal-allow / #wire-terminal-deny),
+//   else #wire-terminal-idle. A viewer gets a separate guest shell (their own
+//   user account) in a separate guest terminal. New pending control or
+//   terminal viewers are announced with KW.ui.toast when available.
 // Unmounting (closing the window) stops the host session and its capture.
 import { useEffect, useRef, useState } from "react";
 import { KW } from "../kw.ts";
@@ -54,6 +60,7 @@ export function Wire({ id = "wire" }: { id?: string }) {
 	const linkRef = useRef<HTMLInputElement>(null);
 	const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const lastPending = useRef<string | null>(null);
+	const lastPendingTerminal = useRef<string | null>(null);
 
 	// Closing the window unmounts this: stop sharing and release the capture.
 	useEffect(() => {
@@ -86,6 +93,21 @@ export function Wire({ id = "wire" }: { id?: string }) {
 			KW?.ui?.toast(`Viewer ${shortViewerId(pendingControl)} requests control.`);
 		} catch { /* the toast is optional */ }
 	}, [pendingControl, activeControl]);
+
+	// Announce a new viewer asking for a terminal (once per pending id; clears when resolved).
+	const pendingTerminal = snap?.terminal?.pending ?? null;
+	const activeTerminal = snap?.terminal?.active ?? null;
+	useEffect(() => {
+		if (!pendingTerminal || pendingTerminal === activeTerminal) {
+			lastPendingTerminal.current = null;
+			return;
+		}
+		if (lastPendingTerminal.current === pendingTerminal) return;
+		lastPendingTerminal.current = pendingTerminal;
+		try {
+			KW?.ui?.toast(`Viewer ${shortViewerId(pendingTerminal)} requests terminal access.`);
+		} catch { /* the toast is optional */ }
+	}, [pendingTerminal, activeTerminal]);
 
 	async function start(kind: CaptureMode): Promise<void> {
 		if (phase === "starting" || phase === "live") return;
@@ -174,6 +196,7 @@ export function Wire({ id = "wire" }: { id?: string }) {
 
 	const live = phase === "live" && snap ? snap : null;
 	const control: { pending: string | null; controller: string | null } = live?.control ?? { pending: null, controller: null };
+	const terminal: { pending: string | null; active: string | null } = live?.terminal ?? { pending: null, active: null };
 
 	return (
 		<div id={id} className="absolute inset-0 flex flex-col overflow-y-auto bg-bg text-fg outline-none">
@@ -185,7 +208,7 @@ export function Wire({ id = "wire" }: { id?: string }) {
 					<div className="min-w-0">
 						<h1 className="text-[16px] font-semibold leading-tight tracking-tight">Wire</h1>
 						<p className="mt-0.5 text-[12.5px] leading-snug text-muted">
-							Share this session with viewers. They watch read-only in their browser until you approve a control request.
+							Share this session with viewers. They watch read-only in their browser until you approve a control request or terminal access.
 						</p>
 					</div>
 				</header>
@@ -285,6 +308,42 @@ export function Wire({ id = "wire" }: { id?: string }) {
 							</p>
 						)}
 
+						{terminal.active ? (
+							<div id="wire-terminal-active" role="status" aria-live="polite" className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-warn/35 bg-warn/10 px-3 py-2.5">
+								<div className="flex min-w-0 flex-1 items-start gap-2">
+									<span className="mt-1.5 h-1.5 w-1.5 flex-none animate-pulse rounded-full bg-warn" aria-hidden="true" />
+									<div className="min-w-0">
+										<div className="text-[12.5px] font-medium text-fg">
+											Viewer <code className="font-mono break-all" title={terminal.active}>{shortViewerId(terminal.active)}</code> has a terminal
+										</div>
+										<p className="mt-0.5 text-[11.5px] leading-snug text-muted">
+											They have a separate guest shell (user account). Close it to end their session.
+										</p>
+									</div>
+								</div>
+								<button id="wire-terminal-revoke" type="button" className="btn btn-danger btn-sm flex-none" onClick={() => host?.revokeTerminal()}>Close terminal</button>
+							</div>
+						) : terminal.pending ? (
+							<div id="wire-terminal-request" role="group" aria-label="Terminal access request" className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-warn/30 bg-warn/8 px-3 py-2.5">
+								<div className="min-w-0 flex-1">
+									<div className="text-[12.5px] font-medium text-fg">
+										Viewer <code className="font-mono break-all" title={terminal.pending}>{shortViewerId(terminal.pending)}</code> requests terminal access
+									</div>
+									<p className="mt-0.5 text-[11.5px] leading-snug text-muted">
+										They will get a new shell in the guest (separate from your terminal). Close the terminal at any time.
+									</p>
+								</div>
+								<div className="flex flex-none flex-wrap items-center gap-2">
+									<button id="wire-terminal-allow" type="button" className="btn btn-primary btn-sm" onClick={() => host?.approveTerminal(terminal.pending ?? undefined)}>Allow terminal</button>
+									<button id="wire-terminal-deny" type="button" className="btn btn-sm" onClick={() => host?.denyTerminal(terminal.pending ?? undefined)}>Deny</button>
+								</div>
+							</div>
+						) : (
+							<p id="wire-terminal-idle" className="rounded-lg border border-line bg-surface px-3 py-2 text-[11.5px] leading-snug text-muted">
+								Viewers can request a guest terminal.
+							</p>
+						)}
+
 						{live.signalKind === "broadcast" && (
 							<p id="wire-local-note" className="rounded-lg border border-warn/25 bg-warn/8 px-3 py-2 text-[12px] leading-snug text-muted">
 								No Wire signal server is configured: this link works only in another tab of this browser. Set <code className="font-mono text-fg">KW_WIRE</code> at build time or add <code className="font-mono text-fg">?wireSignal=wss://…</code> to the page URL for viewers on other devices.
@@ -322,7 +381,7 @@ export function Wire({ id = "wire" }: { id?: string }) {
 							<strong className="font-medium text-muted">Share guest display</strong> captures only the guest's <code className="font-mono">/dev/fb0</code> display; a program that uses the display must be running.
 						</p>
 						<p className="text-[11.5px] leading-relaxed text-faint">
-							Viewers receive a video stream over WebRTC. They are read-only unless you approve a control request; they never get your files or desktop outside the guest. No local preview is shown here, to avoid a hall of mirrors.
+							Viewers receive a video stream over WebRTC. They are read-only unless you approve a control request or terminal access (a separate guest shell in its own user account); they never get your files or desktop outside the guest. No local preview is shown here, to avoid a hall of mirrors.
 						</p>
 					</section>
 				)}

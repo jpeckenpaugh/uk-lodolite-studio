@@ -18,13 +18,21 @@
 // every peer connection and data channel, stops the capture's tracks and
 // closes the signal. If the captured track ends (the browser's "Stop
 // sharing"), the session stops itself.
-import { RTC_CONFIG, WIRE_CONTROL_CHANNEL, isIceCandidateInit, isSessionDescription, newRoomId, randomId } from "./types.ts";
-import type { HostControlMessage, HostControlState, RemoteInputState, WireMessage, WireSignal } from "./types.ts";
+//
+// Terminal access is a second ordered, reliable "wire-terminal" DataChannel
+// on each peer connection, independent of remote control. A viewer requests a
+// guest shell; the host approves or denies one pending request at a time and
+// at most one viewer holds the terminal. On approval the host spawns a pty
+// with KW.vm.spawn(), streams its raw output as binary messages, and accepts
+// JSON input/resize/release messages from the active viewer.
+import { RTC_CONFIG, WIRE_CONTROL_CHANNEL, WIRE_TERMINAL_CHANNEL, isIceCandidateInit, isSessionDescription, newRoomId, randomId } from "./types.ts";
+import type { HostControlMessage, HostControlState, HostTerminalMessage, HostTerminalState, RemoteInputState, WireMessage, WireSignal } from "./types.ts";
 import { createSignal } from "./signal.ts";
 import type { WireCapture } from "./capture.ts";
 import { evdev } from "../display.ts";
 import { KW } from "../kw.ts";
 import { BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, domCodeToLinux } from "../sdk.ts";
+import type { KernelHandle, Pty } from "../sdk.ts";
 import { setRemoteControlActive } from "./control.ts";
 
 export interface HostSnapshot {
@@ -41,6 +49,8 @@ export interface HostSnapshot {
 	status: string;
 	/** Remote-control state: the pending viewer request and current controller. */
 	control: HostControlState;
+	/** Terminal-access state: the pending viewer request and active terminal viewer. */
+	terminal: HostTerminalState;
 }
 
 export interface HostOptions {
@@ -65,12 +75,19 @@ export interface HostSession {
 	denyControl(viewerId?: string): void;
 	/** Revoke the current controller's control and release held inputs. */
 	revokeControl(): void;
+	/** Grant the pending terminal request (or the matching connected viewer) a shell. */
+	approveTerminal(viewerId?: string): void;
+	/** Deny the pending terminal request (or the matching one). */
+	denyTerminal(viewerId?: string): void;
+	/** Revoke the active terminal viewer's shell. */
+	revokeTerminal(reason?: string): void;
 	stop(reason?: string): void;
 }
 
 interface ViewerEntry {
 	pc: RTCPeerConnection;
 	channel: RTCDataChannel;
+	terminalChannel: RTCDataChannel;
 	offerSent: boolean;
 	outgoingCandidates: RTCIceCandidateInit[];
 	pendingCandidates: RTCIceCandidateInit[];
@@ -134,9 +151,14 @@ export function startHostSession(opts: HostOptions): HostSession {
 	let controller: string | null = null;
 	let controlPoll: ReturnType<typeof setInterval> | null = null;
 	let lastInputState: RemoteInputState | null = null;
+	let pendingTerminal: string | null = null;
+	let terminalViewer: string | null = null;
+	let terminalPty: Pty | null = null;
+	let terminalReader: ReadableStreamDefaultReader<Uint8Array> | null = null;
 	let snap: HostSnapshot = {
 		room, shareUrl, mode: capture.mode, id, signalKind, viewers: 0, connected: 0, status,
 		control: { pending: null, controller: null },
+		terminal: { pending: null, active: null },
 	};
 
 	const connectedCount = (): number => {
@@ -148,6 +170,7 @@ export function startHostSession(opts: HostOptions): HostSession {
 		snap = {
 			room, shareUrl, mode: capture.mode, id, signalKind, viewers: viewers.size, connected: connectedCount(), status,
 			control: { pending: pendingControl, controller },
+			terminal: { pending: pendingTerminal, active: terminalViewer },
 		};
 		for (const fn of [...listeners]) {
 			try { fn(); } catch (e) { console.error("[wire] host listener failed", e); }
@@ -332,6 +355,233 @@ export function startHostSession(opts: HostOptions): HostSession {
 		emit();
 	};
 
+	// ---- terminal access ----------------------------------------------------
+	const sendTerminal = (entry: ViewerEntry | undefined, msg: HostTerminalMessage): void => {
+		const channel = entry?.terminalChannel;
+		if (!channel || channel.readyState !== "open") return;
+		try { channel.send(JSON.stringify(msg)); } catch (e) { console.warn("[wire] could not send terminal message", e); }
+	};
+	function cancelTerminalReader(): void {
+		const reader = terminalReader;
+		terminalReader = null;
+		if (!reader) return;
+		try { void reader.cancel().catch(() => {}); } catch { /* already closed */ }
+	}
+	function releaseTerminalPty(): void {
+		const pty = terminalPty;
+		terminalPty = null;
+		cancelTerminalReader();
+		if (!pty) return;
+		try { void pty.close().catch(() => {}); } catch { /* already closed */ }
+	}
+	/** Clear the active terminal, closing its pty and optionally notifying the viewer. */
+	function clearTerminal(reason?: string, notify = false): void {
+		const viewerId = terminalViewer;
+		if (viewerId === null && terminalPty === null) return;
+		terminalViewer = null;
+		releaseTerminalPty();
+		if (notify && viewerId !== null) {
+			const entry = viewers.get(viewerId);
+			if (entry) sendTerminal(entry, reason !== undefined ? { type: "terminal-revoked", reason } : { type: "terminal-revoked" });
+		}
+	}
+
+	function handleViewerTerminal(viewerId: string, entry: ViewerEntry, raw: string): void {
+		if (stopped) return;
+		let data: unknown;
+		try { data = JSON.parse(raw); } catch { return; }
+		if (!data || typeof data !== "object") return;
+		const m = data as Record<string, unknown>;
+		if (m.type === "terminal-request") {
+			if (terminalViewer !== null) {
+				if (terminalViewer === viewerId) {
+					if (terminalPty) sendTerminal(entry, { type: "terminal-granted", cols: terminalPty.cols, rows: terminalPty.rows });
+				} else sendTerminal(entry, { type: "terminal-denied", reason: "Another viewer has terminal access" });
+				return;
+			}
+			if (pendingTerminal !== null) {
+				if (pendingTerminal !== viewerId) sendTerminal(entry, { type: "terminal-denied", reason: "Another terminal request is pending" });
+				return;
+			}
+			pendingTerminal = viewerId;
+			emit();
+			return;
+		}
+		if (m.type === "terminal-release") {
+			if (terminalViewer === viewerId) {
+				clearTerminal(undefined, false);
+				emit();
+			} else if (pendingTerminal === viewerId) {
+				pendingTerminal = null;
+				emit();
+			}
+			return;
+		}
+		if (terminalViewer !== viewerId) return;
+		const pty = terminalPty;
+		if (!pty) return;
+		if (m.type === "terminal-input") {
+			if (typeof m.data !== "string" || m.data.length > 65536) return;
+			pty.write(m.data).catch(() => {});
+		} else if (m.type === "terminal-resize") {
+			if (typeof m.cols !== "number" || !Number.isInteger(m.cols) || m.cols < 2 || m.cols > 500) return;
+			if (typeof m.rows !== "number" || !Number.isInteger(m.rows) || m.rows < 2 || m.rows > 500) return;
+			try { pty.resize(m.cols, m.rows); } catch { /* ignore */ }
+		}
+	}
+
+	const approveTerminal = (viewerId?: string): void => {
+		if (stopped) return;
+		let target: string | null = null;
+		if (viewerId !== undefined) {
+			if (pendingTerminal === viewerId) target = viewerId;
+			else if (pendingTerminal === null && viewers.has(viewerId)) target = viewerId;
+			else return;
+		} else {
+			target = pendingTerminal;
+		}
+		if (!target) return;
+		const entry = viewers.get(target);
+		if (!entry) return;
+		if (terminalViewer === target) {
+			if (pendingTerminal === target) pendingTerminal = null;
+			emit();
+			return;
+		}
+		if (terminalViewer !== null) clearTerminal("Another viewer was granted terminal access", true);
+		pendingTerminal = null;
+		terminalViewer = target;
+		emit();
+		void (async () => {
+			const vm = KW.vm as KernelHandle | undefined;
+			if (!vm) {
+				if (stopped || terminalViewer !== target) return;
+				sendTerminal(entry, { type: "terminal-error", message: "The system is not running" });
+				terminalViewer = null;
+				emit();
+				return;
+			}
+			let pty: Pty;
+			try {
+				pty = await vm.spawn(undefined, undefined, { cols: 100, rows: 30 });
+			} catch (e) {
+				if (stopped || terminalViewer !== target) return;
+				const message = e instanceof Error ? e.message : String(e);
+				sendTerminal(entry, { type: "terminal-error", message });
+				terminalViewer = null;
+				emit();
+				return;
+			}
+			if (stopped || terminalViewer !== target || entry.terminalChannel.readyState !== "open") {
+				try { void pty.close().catch(() => {}); } catch { /* ignore */ }
+				if (!stopped && terminalViewer === target) {
+					terminalViewer = null;
+					emit();
+				}
+				return;
+			}
+			terminalPty = pty;
+			sendTerminal(entry, { type: "terminal-granted", cols: pty.cols, rows: pty.rows });
+			emit();
+			let reader: ReadableStreamDefaultReader<Uint8Array>;
+			try {
+				reader = pty.output.getReader();
+			} catch (e) {
+				const message = e instanceof Error ? e.message : String(e);
+				sendTerminal(entry, { type: "terminal-error", message });
+				terminalPty = null;
+				terminalViewer = null;
+				try { void pty.close().catch(() => {}); } catch { /* ignore */ }
+				emit();
+				return;
+			}
+			terminalReader = reader;
+			void (async () => {
+				let channelFailed = false;
+				try {
+					while (terminalPty === pty && !stopped) {
+						const { value, done } = await reader.read();
+						if (done) break;
+						if (terminalPty !== pty || stopped) break;
+						if (!value || value.byteLength === 0) continue;
+						const channel = entry.terminalChannel;
+						if (!channel || channel.readyState !== "open") {
+							channelFailed = true;
+							break;
+						}
+						while (channel.bufferedAmount > 1_000_000 && terminalPty === pty && !stopped && channel.readyState === "open") {
+							await new Promise((resolve) => setTimeout(resolve, 10));
+						}
+						if (terminalPty !== pty || stopped) break;
+						if (channel.readyState !== "open") {
+							channelFailed = true;
+							break;
+						}
+						try { channel.send(value as Uint8Array<ArrayBuffer>); } catch {
+							channelFailed = true;
+							break;
+						}
+					}
+				} catch {
+					/* output ended or was cancelled; ended settles below */
+				} finally {
+					if (terminalReader === reader) terminalReader = null;
+				}
+				if (channelFailed && terminalPty === pty && !stopped) {
+					clearTerminal(undefined, false);
+					emit();
+				}
+			})();
+			pty.ended.then((end) => {
+				if (terminalPty !== pty || stopped) return;
+				let message: string;
+				let code: number | undefined;
+				let signal: number | undefined;
+				if (end.type === "exit") {
+					message = `Shell exited (code ${end.code})`;
+					code = end.code;
+				} else if (end.type === "signal") {
+					message = `Shell ended by signal ${end.signal}`;
+					signal = end.signal;
+				} else if (end.type === "closed") {
+					message = "Shell closed";
+				} else {
+					message = "Shell connection lost";
+				}
+				const endedMsg: Extract<HostTerminalMessage, { type: "terminal-ended" }> = { type: "terminal-ended", message };
+				if (code !== undefined) endedMsg.code = code;
+				if (signal !== undefined) endedMsg.signal = signal;
+				sendTerminal(entry, endedMsg);
+				if (terminalPty !== pty) return;
+				terminalPty = null;
+				cancelTerminalReader();
+				terminalViewer = null;
+				emit();
+			}, (err) => {
+				if (terminalPty !== pty || stopped) return;
+				const message = err instanceof Error ? err.message : String(err);
+				sendTerminal(entry, { type: "terminal-ended", message });
+				terminalPty = null;
+				cancelTerminalReader();
+				terminalViewer = null;
+				emit();
+			});
+		})();
+	};
+	const denyTerminal = (viewerId?: string): void => {
+		if (stopped || pendingTerminal === null) return;
+		if (viewerId !== undefined && viewerId !== pendingTerminal) return;
+		const target = pendingTerminal;
+		pendingTerminal = null;
+		sendTerminal(viewers.get(target), { type: "terminal-denied", reason: "Host denied the request" });
+		emit();
+	};
+	const revokeTerminal = (reason?: string): void => {
+		if (stopped || terminalViewer === null) return;
+		clearTerminal(reason, true);
+		emit();
+	};
+
 	const unsubscribeStatus = signal.onStatus((st, detail) => {
 		if (stopped) return;
 		if (st === "open") setStatus("Waiting for viewers…");
@@ -345,6 +595,8 @@ export function startHostSession(opts: HostOptions): HostSession {
 		viewers.delete(viewerId);
 		if (controller === viewerId) clearController(undefined, false);
 		if (pendingControl === viewerId) pendingControl = null;
+		if (terminalViewer === viewerId) clearTerminal(undefined, false);
+		if (pendingTerminal === viewerId) pendingTerminal = null;
 		cur.pc.onicecandidate = null;
 		cur.pc.onconnectionstatechange = null;
 		cur.channel.onopen = null;
@@ -352,6 +604,11 @@ export function startHostSession(opts: HostOptions): HostSession {
 		cur.channel.onclose = null;
 		cur.channel.onerror = null;
 		try { cur.channel.close(); } catch { /* already closed */ }
+		cur.terminalChannel.onopen = null;
+		cur.terminalChannel.onmessage = null;
+		cur.terminalChannel.onclose = null;
+		cur.terminalChannel.onerror = null;
+		try { cur.terminalChannel.close(); } catch { /* already closed */ }
 		try { cur.pc.close(); } catch { /* already closed */ }
 		if (!stopped) emit();
 	}
@@ -397,7 +654,16 @@ export function startHostSession(opts: HostOptions): HostSession {
 			setStatus(`Could not start remote control: ${(e as Error).message}`);
 			return;
 		}
-		const entry: ViewerEntry = { pc, channel, offerSent: false, outgoingCandidates: [], pendingCandidates: [] };
+		let terminalChannel: RTCDataChannel;
+		try {
+			terminalChannel = pc.createDataChannel(WIRE_TERMINAL_CHANNEL, { ordered: true });
+		} catch (e) {
+			try { channel.close(); } catch { /* ignore */ }
+			try { pc.close(); } catch { /* already closed */ }
+			setStatus(`Could not start terminal access: ${(e as Error).message}`);
+			return;
+		}
+		const entry: ViewerEntry = { pc, channel, terminalChannel, offerSent: false, outgoingCandidates: [], pendingCandidates: [] };
 		viewers.set(viewerId, entry);
 		try {
 			for (const track of capture.stream.getTracks()) pc.addTrack(track, capture.stream);
@@ -429,6 +695,25 @@ export function startHostSession(opts: HostOptions): HostSession {
 			if (changed) emit();
 		};
 		channel.onerror = () => { /* close follows */ };
+		terminalChannel.onmessage = (ev) => {
+			if (stopped || viewers.get(viewerId) !== entry) return;
+			if (typeof ev.data !== "string") return;
+			handleViewerTerminal(viewerId, entry, ev.data);
+		};
+		terminalChannel.onclose = () => {
+			if (viewers.get(viewerId) !== entry) return;
+			let changed = false;
+			if (terminalViewer === viewerId) {
+				clearTerminal(undefined, false);
+				changed = true;
+			}
+			if (pendingTerminal === viewerId) {
+				pendingTerminal = null;
+				changed = true;
+			}
+			if (changed) emit();
+		};
+		terminalChannel.onerror = () => { /* close follows */ };
 		pc.onicecandidate = (ev) => {
 			if (viewers.get(viewerId) !== entry || !ev.candidate) return;
 			const candidate = ev.candidate.toJSON();
@@ -452,6 +737,14 @@ export function startHostSession(opts: HostOptions): HostSession {
 				}
 				if (pendingControl === viewerId) {
 					pendingControl = null;
+					changed = true;
+				}
+				if (terminalViewer === viewerId) {
+					clearTerminal(undefined, false);
+					changed = true;
+				}
+				if (pendingTerminal === viewerId) {
+					pendingTerminal = null;
 					changed = true;
 				}
 				const next = "A viewer disconnected; waiting for it to reconnect…";
@@ -530,6 +823,8 @@ export function startHostSession(opts: HostOptions): HostSession {
 		pendingControl = null;
 		clearController(undefined, false);
 		lastInputState = null;
+		pendingTerminal = null;
+		clearTerminal(undefined, false);
 		setRemoteControlActive(false);
 		try { evdev()?.releaseAll(); } catch { /* ignore */ }
 		for (const track of tracks) {
@@ -557,6 +852,9 @@ export function startHostSession(opts: HostOptions): HostSession {
 		approveControl,
 		denyControl,
 		revokeControl,
+		approveTerminal,
+		denyTerminal,
+		revokeTerminal,
 		stop: (reason) => stop(reason),
 	};
 	emit();

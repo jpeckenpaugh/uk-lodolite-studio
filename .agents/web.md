@@ -82,11 +82,12 @@ their top):
   over WebRTC and grant/revoke remote control; `wire/` has capture,
   signaling, host/viewer sessions and the `wire-control` DataChannel
   with remote evdev input injection (and a focused-terminal keyboard
-  fallback when no guest display input device is open) and the host input
-  gate in `wire/control.ts`; `?wire=<room>` in `entry.ts` opens
-  `wire-viewer.tsx` without booting the kernel; `KW_WIRE` or `?wireSignal=`
-  selects the WebSocket relay in `cloudflare/wire/`, else `BroadcastChannel`
-  for same-browser tabs).
+  fallback when no guest display input device is open), the `wire-terminal`
+  DataChannel with a host-spawned `vm.spawn()` pty and the viewer's WTerm
+  panel (`wire/terminal.ts`), and the host input gate in `wire/control.ts`;
+  `?wire=<room>` in `entry.ts` opens `wire-viewer.tsx` without booting the
+  kernel; `KW_WIRE` or `?wireSignal=` selects the WebSocket relay in
+  `cloudflare/wire/`, else `BroadcastChannel` for same-browser tabs).
 - `apps/`: the launcher's apps (Launcher, below); `apps/sdlwl.ts`,
   `apps/xkms.ts` and `apps/xwl.ts` are what the SDL Wayland games, the
   apps on X on the DRM device and the Xwayland apps share.
