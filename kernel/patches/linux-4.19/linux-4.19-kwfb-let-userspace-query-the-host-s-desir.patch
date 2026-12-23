@@ -1,0 +1,60 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: unkernel <unkernel@localhost>
+Date: Wed, 23 Dec 2026 04:29:13 +0000
+Subject: [PATCH] linux-4.19: kwfb: let userspace query the host's desired mode
+
+---
+ drivers/video/fbdev/kwfb.c | 20 ++++++++++++++++++++
+ 1 file changed, 20 insertions(+)
+
+diff --git a/drivers/video/fbdev/kwfb.c b/drivers/video/fbdev/kwfb.c
+--- a/drivers/video/fbdev/kwfb.c
++++ b/drivers/video/fbdev/kwfb.c
+@@ -59,6 +59,7 @@
+ #include <linux/init.h>
+ #include <linux/mm.h>
+ #include <linux/module.h>
++#include <linux/uaccess.h>
+ #include <asm/wasm.h>
+ 
+ #define KWFB_DEF_W	640
+@@ -70,6 +71,9 @@
+ #define KWFB_XRGB8888	0x34325258
+ #define KWFB_ARGB8888	0x34325241
+ 
++/* The host's desired mode (width << 16 | height), read-only. */
++#define KWFB_IOCTL_DESIRED	0x46F0
++
+ /* Select straight alpha for a compositor that owns the framebuffer. */
+ static bool alpha;
+ module_param(alpha, bool, 0444);
+@@ -350,6 +354,21 @@ static int kwfb_mmap(struct fb_info *info, struct vm_area_struct *vma)
+ 	return 0;
+ }
+ 
++static int kwfb_ioctl(struct fb_info *info, unsigned int cmd,
++		      unsigned long arg)
++{
++	u32 mode;
++
++	if (cmd != KWFB_IOCTL_DESIRED)
++		return -ENOTTY;
++	mode = kwfb_host_mode();
++	if (!mode)
++		return -ENODEV;
++	if (copy_to_user((void __user *)arg, &mode, sizeof(mode)))
++		return -EFAULT;
++	return 0;
++}
++
+ static struct fb_ops kwfb_ops = {
+ 	.owner		= THIS_MODULE,
+ 	.fb_open	= kwfb_open,
+@@ -359,6 +378,7 @@ static struct fb_ops kwfb_ops = {
+ 	.fb_check_var	= kwfb_check_var,
+ 	.fb_set_par	= kwfb_set_par,
+ 	.fb_mmap	= kwfb_mmap,
++	.fb_ioctl	= kwfb_ioctl,
+ };
+ 
+ static int __init kwfb_init(void)

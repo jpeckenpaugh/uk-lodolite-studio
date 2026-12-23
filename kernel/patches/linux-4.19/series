@@ -4,3 +4,4 @@ wip-linux-4.19-wasm-kw-drivers-kwblk-kwnet-kwvsock-k.patch
 wip-linux-4.19-boot-to-init-vmalloc-flat-rcu-uaccess.patch
 wip-linux-4.19-syscall-table-rcu-kfree-callbacks-arm.patch
 wip-linux-4.19-SMP-bring-up-and-scheduling.patch
+linux-4.19-kwfb-let-userspace-query-the-host-s-desir.patch
