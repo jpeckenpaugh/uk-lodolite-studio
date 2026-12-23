@@ -56,6 +56,7 @@ import { attachSerial } from "./serial.ts";
 import { attachBluetooth } from "./bluetooth.ts";
 import { attachUsb } from "./usb.ts";
 import { cameraIn, micIn, soundOut } from "./media.ts";
+import { startAutoHost } from "./wire/auto.ts";
 import {
 	BootError, ConsoleRouter, KernelInstance, SnapshotCommitError, WorkerKernel, bundledBoot, createKernel,dataDiskInfo, fenceDataDisk, loadKernelModule, openDistroDisk, opfsAvailable, serveWasiPrograms, snapshotDiskMismatch,
 	type BlockDevice, type DataDiskBackend, type DistroDisk, type BootProgress, type DiskSpec, type DiskState, type DownloadProgress, type Kernel, type KernelHandle, type KernelSnapshot, type SnapshotHoldDecision,
@@ -181,6 +182,9 @@ export function start(): void {
 		appCursor: () => !!KW.term?.appCursor(),
 		focusTerminal: () => KW.term?.focus(),
 	});
+
+	// ?wirehost=1: auto-share the guest display over Wire once it opens (wire/auto.ts). It polls, so start it early.
+	if (cfg.wireHost) KW.wire = startAutoHost();
 
 	// --- data disk (persistent /data) -------------------------------------------
 	// Shown in System's Environment list ("Data disk", "Storage") and Settings'

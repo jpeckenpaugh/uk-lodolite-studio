@@ -153,5 +153,5 @@ The page's build serves this file at `/licenses.md`, followed by every
 package its JavaScript and CSS bundle, with the package's license text:
 among them [wland](https://github.com/pithings/wland) (MPL-2.0 AND MIT;
 source in that repository and its npm package),
-[wterm](https://wterm.dev/) (Apache-2.0), React (MIT) and the Geist fonts
-(SIL Open Font License 1.1).
+[wterm](https://wterm.dev/) (Apache-2.0), React (MIT), uqr (MIT) and the
+Geist fonts (SIL Open Font License 1.1).

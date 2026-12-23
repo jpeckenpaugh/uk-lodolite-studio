@@ -8,9 +8,11 @@
 // terminal panel while terminal.phase is "granted". ViewerSession
 // (wire/viewer.ts) handles signaling, WebRTC, reconnecting, control and
 // terminal access; Reconnect calls session.retry().
-// While control.phase is "granted" the top bar offers Release control and
-// the video captures keyboard, tablet-pointer or locked-mouse input through
-// wire/pointer.ts (detached and released on revoke, disconnect or unmount).
+// While control.phase is "granted" the viewer is a player: the top bar offers
+// Release control and the video captures keyboard, tablet-pointer or
+// locked-mouse input through wire/pointer.ts (detached and released on
+// revoke, disconnect or unmount). Players share control with the host and
+// other approved players, so they can move/click/type at the same time.
 // Terminal access is separate: the top bar shows Request terminal / Back to
 // video and the terminal panel runs WTerm through wire/terminal.ts with
 // output from session.onTerminalData and input via session.sendTerminalInput;
@@ -61,10 +63,10 @@ const PILL = "inline-flex flex-none items-center gap-1.5 rounded-full border bor
 
 function controlLabel(control: { phase: ViewerSnapshot["control"]["phase"]; message?: string }): string | null {
 	switch (control.phase) {
-		case "requesting": return "Control requested";
-		case "granted": return "Control granted";
-		case "denied": return "Control denied";
-		case "revoked": return "Control revoked";
+		case "requesting": return "Requesting to play";
+		case "granted": return "You're a player";
+		case "denied": return "Play request denied";
+		case "revoked": return "Player access revoked";
 		default: return null;
 	}
 }
@@ -105,7 +107,7 @@ function WireViewer({ room }: { room: string }) {
 	terminalOpenRef.current = terminalOpen;
 
 	const controlHint = input.tablet
-		? "Move the pointer over the video and click to control."
+		? "Move the pointer over the video and click to play alongside the host."
 		: input.mouse
 			? pointerLocked
 				? "Mouse captured. Press Esc to release the pointer."
@@ -263,7 +265,7 @@ function WireViewer({ room }: { room: string }) {
 						</span>
 					)}
 					{connected && (control.phase === "none" || control.phase === "denied" || control.phase === "revoked") && (
-						<button id="wire-viewer-control" type="button" className="btn btn-sm flex-none" onClick={() => session?.requestControl()}>Request control</button>
+						<button id="wire-viewer-control" type="button" className="btn btn-sm flex-none" title="Ask the host to let you control the display alongside them" onClick={() => session?.requestControl()}>Request to play</button>
 					)}
 					{connected && control.phase === "granted" && (
 						<button id="wire-viewer-release" type="button" className="btn btn-sm flex-none" title={controlHint} onClick={() => session?.releaseControl()}>Release control</button>

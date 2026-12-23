@@ -6,14 +6,19 @@
 //   (#wire-start-display, the guest's #fb canvas). Errors show a friendly
 //   message (#wire-error) and the same buttons retry.
 // - Live: sharing mode, room id, the share link (#wire-link) with a Copy
-//   link button (#wire-copy, clipboard with a select/execCommand fallback),
-//   viewer count (#wire-viewers), signaling mode and status (#wire-status),
-//   and Stop sharing (#wire-stop). No local preview (avoids a hall of
-//   mirrors); viewers get the read-only stream through wire/host.ts until the
-//   host approves a remote-control request (#wire-allow-control /
-//   #wire-deny-control, live.control.pending). While a viewer has control
-//   (#wire-revoke-control) the guest display ignores local input; otherwise
-//   #wire-control-idle says viewers are read-only.
+//   link button (#wire-copy, clipboard with a select/execCommand fallback)
+//   and a QR code, viewer count (#wire-viewers), signaling mode and status
+//   (#wire-status), and Stop sharing (#wire-stop). No local preview (avoids a
+//   hall of mirrors); viewers get the read-only stream through wire/host.ts
+//   until the host approves them as players. Multiple viewers can be players
+//   at once alongside the host (shared control): the guest display keeps
+//   accepting local input, approved players move/click/type at the same time,
+//   and spectators stay read-only. #wire-control-active lists each controller
+//   with Revoke (#wire-revoke-control on the first) and Revoke all
+//   (#wire-revoke-all) when more than one; #wire-control-request lists each
+//   pending viewer with Allow (#wire-allow-control on the first) / Deny
+//   (#wire-deny-control), plus Allow all / Deny all when more than one;
+//   otherwise #wire-control-idle says viewers are read-only until approved.
 //   Terminal access is independent of remote control: the host's
 //   live.terminal state shows the active viewer's guest shell
 //   (#wire-terminal-active, #wire-terminal-revoke) or a pending request
@@ -28,6 +33,7 @@ import { captureGuestDisplay, captureScreen } from "../wire/capture.ts";
 import { startHostSession, type HostSession, type HostSnapshot } from "../wire/host.ts";
 import type { CaptureMode } from "../wire/types.ts";
 import { CheckIcon, CopyIcon, DesktopIcon, DisplayIcon, WireIcon } from "./icons.tsx";
+import { QrCode } from "./QrCode.tsx";
 
 type Phase = "idle" | "starting" | "live" | "error";
 
@@ -59,7 +65,7 @@ export function Wire({ id = "wire" }: { id?: string }) {
 	const mounted = useRef(true);
 	const linkRef = useRef<HTMLInputElement>(null);
 	const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-	const lastPending = useRef<string | null>(null);
+	const notifiedPending = useRef<Set<string>>(new Set());
 	const lastPendingTerminal = useRef<string | null>(null);
 
 	// Closing the window unmounts this: stop sharing and release the capture.
@@ -79,20 +85,23 @@ export function Wire({ id = "wire" }: { id?: string }) {
 		return host.subscribe(() => setSnap(host.snapshot()));
 	}, [host]);
 
-	// Announce a new viewer asking for control (once per pending id; clears when resolved).
-	const pendingControl = snap?.control?.pending ?? null;
-	const activeControl = snap?.control?.controller ?? null;
+	// Announce each viewer asking for control (once per pending id; forget ids
+	// once they are no longer pending and not controllers).
 	useEffect(() => {
-		if (!pendingControl || pendingControl === activeControl) {
-			lastPending.current = null;
-			return;
+		const pending = snap?.control?.pending ?? [];
+		const controllers = snap?.control?.controllers ?? [];
+		const notified = notifiedPending.current;
+		for (const id of [...notified]) {
+			if (!pending.includes(id) && !controllers.includes(id)) notified.delete(id);
 		}
-		if (lastPending.current === pendingControl) return;
-		lastPending.current = pendingControl;
-		try {
-			KW?.ui?.toast(`Viewer ${shortViewerId(pendingControl)} requests control.`);
-		} catch { /* the toast is optional */ }
-	}, [pendingControl, activeControl]);
+		for (const id of pending) {
+			if (controllers.includes(id) || notified.has(id)) continue;
+			notified.add(id);
+			try {
+				KW?.ui?.toast(`Viewer ${shortViewerId(id)} requests control.`);
+			} catch { /* the toast is optional */ }
+		}
+	}, [snap]);
 
 	// Announce a new viewer asking for a terminal (once per pending id; clears when resolved).
 	const pendingTerminal = snap?.terminal?.pending ?? null;
@@ -195,7 +204,7 @@ export function Wire({ id = "wire" }: { id?: string }) {
 	}
 
 	const live = phase === "live" && snap ? snap : null;
-	const control: { pending: string | null; controller: string | null } = live?.control ?? { pending: null, controller: null };
+	const control: { pending: string[]; controllers: string[] } = live?.control ?? { pending: [], controllers: [] };
 	const terminal: { pending: string | null; active: string | null } = live?.terminal ?? { pending: null, active: null };
 
 	return (
@@ -208,7 +217,7 @@ export function Wire({ id = "wire" }: { id?: string }) {
 					<div className="min-w-0">
 						<h1 className="text-[16px] font-semibold leading-tight tracking-tight">Wire</h1>
 						<p className="mt-0.5 text-[12.5px] leading-snug text-muted">
-							Share this session with viewers. They watch read-only in their browser until you approve a control request or terminal access.
+							Share this session with viewers. They watch read-only in their browser until you approve them as players or for terminal access.
 						</p>
 					</div>
 				</header>
@@ -230,21 +239,26 @@ export function Wire({ id = "wire" }: { id?: string }) {
 
 						<div className="flex flex-col gap-1.5">
 							<label htmlFor="wire-link" className="text-[12px] font-medium text-muted">Share link</label>
-							<div className="flex flex-col gap-2 sm:flex-row">
-								<input
-									id="wire-link" ref={linkRef} type="text" readOnly value={live.shareUrl}
-									onFocus={(e) => e.currentTarget.select()}
-									className="field h-8 min-w-0 flex-1 px-2.5 text-[12px] sm:text-[12.5px]"
-								/>
-								<button id="wire-copy" type="button" className="btn btn-sm sm:h-8" onClick={() => void copyLink()}>
-									{copied ? <CheckIcon size={13} /> : <CopyIcon size={13} />}
-									{copied ? "Copied" : "Copy link"}
-								</button>
+							<div className="flex flex-col gap-3 sm:flex-row sm:items-start">
+								<div className="flex min-w-0 flex-1 flex-col gap-2">
+									<div className="flex flex-col gap-2 sm:flex-row">
+										<input
+											id="wire-link" ref={linkRef} type="text" readOnly value={live.shareUrl}
+											onFocus={(e) => e.currentTarget.select()}
+											className="field h-8 min-w-0 flex-1 px-2.5 text-[12px] sm:text-[12.5px]"
+										/>
+										<button id="wire-copy" type="button" className="btn btn-sm sm:h-8" onClick={() => void copyLink()}>
+											{copied ? <CheckIcon size={13} /> : <CopyIcon size={13} />}
+											{copied ? "Copied" : "Copy link"}
+										</button>
+									</div>
+									{copyNote && <p id="wire-copy-note" className="text-[11.5px] text-warn">{copyNote}</p>}
+									<p className="text-[11.5px] leading-snug text-faint">
+										Viewers open this link in another tab or on another device. Keep this window open while sharing.
+									</p>
+								</div>
+								<QrCode value={live.shareUrl} size={132} />
 							</div>
-							{copyNote && <p id="wire-copy-note" className="text-[11.5px] text-warn">{copyNote}</p>}
-							<p className="text-[11.5px] leading-snug text-faint">
-								Viewers open this link in another tab or on another device. Keep this window open while sharing.
-							</p>
 						</div>
 
 						<div className="grid grid-cols-2 gap-2">
@@ -270,41 +284,88 @@ export function Wire({ id = "wire" }: { id?: string }) {
 							{live.status}
 						</div>
 
-						{control.controller ? (
-							<div id="wire-control-active" role="status" aria-live="polite" className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-warn/35 bg-warn/10 px-3 py-2.5">
-								<div className="flex min-w-0 flex-1 items-start gap-2">
-									<span className="mt-1.5 h-1.5 w-1.5 flex-none animate-pulse rounded-full bg-warn" aria-hidden="true" />
-									<div className="min-w-0">
-										<div className="text-[12.5px] font-medium text-fg">
-											Viewer <code className="font-mono break-all" title={control.controller}>{shortViewerId(control.controller)}</code> has control
+						{control.controllers.length > 0 && (
+							<div id="wire-control-active" role="status" aria-live="polite" className="flex flex-col gap-2 rounded-lg border border-warn/35 bg-warn/10 px-3 py-2.5">
+								<div className="flex flex-wrap items-start justify-between gap-2">
+									<div className="flex min-w-0 flex-1 items-start gap-2">
+										<span className="mt-1.5 h-1.5 w-1.5 flex-none animate-pulse rounded-full bg-warn" aria-hidden="true" />
+										<div className="min-w-0">
+											<div className="text-[12.5px] font-medium text-fg">
+												{control.controllers.length === 1 ? "1 player has control" : `${control.controllers.length} players have control`}
+											</div>
+											<p className="mt-0.5 text-[11.5px] leading-snug text-muted">
+												Approved players share the mouse and keyboard with you and can move at the same time. Spectators stay read-only.
+												{live.mode === "screen" && " Pointer control is mapped to the guest display; use Share guest display for accurate pointer positions."}
+											</p>
 										</div>
-										<p className="mt-0.5 text-[11.5px] leading-snug text-muted">
-											Local mouse and keyboard input to the guest display is paused while remote control is active. Revoke to take back control.
-											{live.mode === "screen" && " Pointer control is mapped to the guest display; use Share guest display for accurate pointer positions."}
-										</p>
 									</div>
+									{control.controllers.length > 1 && (
+										<button id="wire-revoke-all" type="button" className="btn btn-danger btn-sm flex-none" onClick={() => host?.revokeControl()}>Revoke all</button>
+									)}
 								</div>
-								<button id="wire-revoke-control" type="button" className="btn btn-danger btn-sm flex-none" onClick={() => host?.revokeControl()}>Revoke control</button>
+								<ul className="flex flex-col gap-1.5">
+									{control.controllers.map((viewerId, index) => (
+										<li key={viewerId} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-line/60 bg-bg/40 px-2.5 py-1.5">
+											<code className="min-w-0 font-mono text-[12px] break-all text-fg" title={viewerId}>{shortViewerId(viewerId)}</code>
+											<button
+												id={index === 0 ? "wire-revoke-control" : undefined}
+												type="button"
+												className="btn btn-danger btn-sm flex-none"
+												onClick={() => host?.revokeControl(viewerId)}
+											>
+												Revoke
+											</button>
+										</li>
+									))}
+								</ul>
 							</div>
-						) : control.pending ? (
-							<div id="wire-control-request" role="group" aria-label="Remote control request" className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-warn/30 bg-warn/8 px-3 py-2.5">
-								<div className="min-w-0 flex-1">
-									<div className="text-[12.5px] font-medium text-fg">
-										Viewer <code className="font-mono break-all" title={control.pending}>{shortViewerId(control.pending)}</code> requests control
+						)}
+
+						{control.pending.length > 0 && (
+							<div id="wire-control-request" role="group" aria-label="Remote control requests" className="flex flex-col gap-2 rounded-lg border border-warn/30 bg-warn/8 px-3 py-2.5">
+								<p className="text-[11.5px] leading-snug text-muted">
+									Approved players can type into the guest display (or the focused terminal when no display app is open) and use the mouse in the guest display alongside the host. You can revoke any player at any time.
+									{live.mode === "screen" && " Pointer control is mapped to the guest display; use Share guest display for accurate pointer positions."}
+								</p>
+								<ul className="flex flex-col gap-1.5">
+									{control.pending.map((viewerId, index) => (
+										<li key={viewerId} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-line/60 bg-bg/40 px-2.5 py-1.5">
+											<span className="min-w-0 text-[12.5px] font-medium text-fg">
+												Viewer <code className="font-mono break-all" title={viewerId}>{shortViewerId(viewerId)}</code> requests control
+											</span>
+											<div className="flex flex-none flex-wrap items-center gap-2">
+												<button
+													id={index === 0 ? "wire-allow-control" : undefined}
+													type="button"
+													className="btn btn-primary btn-sm"
+													onClick={() => host?.approveControl(viewerId)}
+												>
+													Allow control
+												</button>
+												<button
+													id={index === 0 ? "wire-deny-control" : undefined}
+													type="button"
+													className="btn btn-sm"
+													onClick={() => host?.denyControl(viewerId)}
+												>
+													Deny
+												</button>
+											</div>
+										</li>
+									))}
+								</ul>
+								{control.pending.length > 1 && (
+									<div className="flex flex-wrap items-center gap-2">
+										<button id="wire-allow-all" type="button" className="btn btn-primary btn-sm" onClick={() => host?.approveControl()}>Allow all</button>
+										<button id="wire-deny-all" type="button" className="btn btn-sm" onClick={() => host?.denyControl()}>Deny all</button>
 									</div>
-									<p className="mt-0.5 text-[11.5px] leading-snug text-muted">
-										They will be able to type into the guest display (or the focused terminal when no display app is open) and use the mouse in the guest display. You can revoke control at any time.
-										{live.mode === "screen" && " Pointer control is mapped to the guest display; use Share guest display for accurate pointer positions."}
-									</p>
-								</div>
-								<div className="flex flex-none flex-wrap items-center gap-2">
-									<button id="wire-allow-control" type="button" className="btn btn-primary btn-sm" onClick={() => host?.approveControl(control.pending ?? undefined)}>Allow control</button>
-									<button id="wire-deny-control" type="button" className="btn btn-sm" onClick={() => host?.denyControl(control.pending ?? undefined)}>Deny</button>
-								</div>
+								)}
 							</div>
-						) : (
+						)}
+
+						{control.controllers.length === 0 && control.pending.length === 0 && (
 							<p id="wire-control-idle" className="rounded-lg border border-line bg-surface px-3 py-2 text-[11.5px] leading-snug text-muted">
-								Viewers are read-only until you approve a control request.
+								Viewers are read-only until you approve them as players.
 							</p>
 						)}
 

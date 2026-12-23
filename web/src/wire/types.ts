@@ -92,10 +92,10 @@ export function isIceCandidateInit(data: unknown): data is RTCIceCandidateInit {
 
 // ---- remote control ---------------------------------------------------------
 // Remote control runs over a reliable, ordered WebRTC DataChannel labelled
-// "wire-control" on the same RTCPeerConnection as the video. The host grants
-// it to one viewer at a time; messages are JSON objects of the types below.
-// The viewer requests it, the host approves or denies the request (or
-// revokes it later), and while granted the viewer sends guest input events.
+// "wire-control" on the same RTCPeerConnection as the video. The host shares
+// control among any number of viewers: viewers request it, the host approves
+// or denies each request (or revokes control later), and while granted a
+// viewer sends guest input events alongside the host and other controllers.
 
 /** The guest's input devices (evdev) currently open, as reported to viewers. */
 export interface RemoteInputState {
@@ -115,12 +115,12 @@ export interface ViewerControlState {
 	message?: string;
 }
 
-/** The host's remote-control state: one pending request and one controller. */
+/** The host's shared remote-control state: pending requests and controllers. */
 export interface HostControlState {
-	/** Viewer id awaiting the host's decision, or null. */
-	pending: string | null;
-	/** Viewer id granted control, or null. */
-	controller: string | null;
+	/** Viewer ids awaiting the host's decision. */
+	pending: string[];
+	/** Viewer ids currently allowed to control the display (shared). */
+	controllers: string[];
 }
 
 /** The DataChannel label remote control uses. */

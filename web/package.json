@@ -26,5 +26,8 @@
     "typescript": "^7.0.2",
     "vite": "^8.3.8",
     "wland": "0.1.0-261208-e72f4c9"
+  },
+  "dependencies": {
+    "uqr": "0.1.3"
   }
 }

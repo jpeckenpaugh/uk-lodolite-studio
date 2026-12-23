@@ -15,6 +15,7 @@
 import type { Config } from "./config.ts";
 import type { CowDisk, JitStats, KernelHandle, WasiExecServer } from "./sdk.ts";
 import type { Ui } from "./ui.ts";
+import type { WireHostApi } from "./wire/auto.ts";
 
 export interface KWError {
 	t: number;
@@ -120,6 +121,12 @@ export interface KWGlobal {
 	wayland?: typeof import("./wayland.ts").waylandApi;
 	/** The guest preview's Browser window (preview.ts): open(port) opens or focuses it there (false: not a port), close(), and the /vm/ URL of a guest port. */
 	preview?: { open(port?: number | string): boolean; close(): void; url(port: number, path?: string): string };
+	/**
+	 * The auto Wire host (?wirehost=1, wire/auto.ts): shares the guest display
+	 * as soon as it opens, with its snapshot and subscriber list, and takes
+	 * approve/deny/revoke control commands from the host dashboard (?host=).
+	 */
+	wire?: WireHostApi;
 	[key: string]: unknown;
 }
 

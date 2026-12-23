@@ -229,6 +229,11 @@
 //                                      warm pre-installs them, step ids pick a subset
 //                                      (showcase.ts); read in launcher.ts
 //   ?simulate=nojspi,oom,lowmem        URL only: fake a failure (for tests)
+//   ?wirehost=1                        URL only: auto-share this instance's guest display over
+//                                      Wire as soon as the display opens (#fb), restarting the
+//                                      session if the capture ends; the host dashboard (?host=)
+//                                      launches its iframes with it and controls them over
+//                                      postMessage (wire/auto.ts, host.tsx). Off by default.
 import { DEFAULT_MEMORY_FALLBACK_MIB, MAX_CPUS, autoMemoryMiB, glUrl, kernelSmpUrl as defaultKernelSmpUrl, kernelUrl as defaultKernelUrl, opfsBlocker, vkShaderUrl, webCpuBlocker } from "./sdk.ts";
 import { distros as DISTROS, kernelCatalog } from "virtual:unkernel-kernel";
 import { autoSuspendDefault, parseAutoSuspend } from "./autosuspend.ts";
@@ -452,6 +457,8 @@ export interface Config {
 	shared: boolean;
 	verbose: boolean;
 	simulate: string[];
+	/** ?wirehost=1 (URL only): auto-share the guest display over Wire once it opens (wire/auto.ts). */
+	wireHost: boolean;
 	/** Seconds the tab is hidden before the page suspends the machine by itself (0: at once), or null: never (?autosuspend=, autosuspend.ts). */
 	autosuspend: number | null;
 	/** The Auto-suspend option: "0", "now" or seconds. */
@@ -871,6 +878,7 @@ export function readConfig(search: string = location.search, saved: Record<strin
 		shared: params.get("shared") !== "0",
 		verbose: params.get("verbose") === "1",
 		simulate: (url.get("simulate") || "").split(",").filter(Boolean),
+		wireHost: url.get("wirehost") === "1",
 		autosuspend: autosuspend.delayS,
 		autosuspendParam: autosuspend.value,
 		autosuspendDefault: autoSuspendDefault(mobile),

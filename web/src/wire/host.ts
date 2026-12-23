@@ -8,12 +8,14 @@
 // answers with a targeted `offer`, the viewer with an `answer`, and both
 // trickle `ice` candidates (buffered until the remote description is set).
 // Each viewer's peer connection also carries an ordered, reliable
-// "wire-control" DataChannel for remote control: a viewer requests control,
-// the host approves or denies one pending request at a time, and at most one
-// viewer holds control. While granted, the controller's JSON input messages
-// are injected into the guest's evdev (display.ts/evdev()); local host
-// display input is suppressed (wire/control.ts) and keys/buttons are released
-// on transitions. The host tracks each viewer's connection state, drops it
+// "wire-control" DataChannel for shared remote control: viewers request
+// control, the host approves or denies pending requests, and any number of
+// approved viewers can control alongside the host at the same time (no turn
+// passing). While granted, each controller's JSON input messages are injected
+// into the guest's evdev (display.ts/evdev()); local host display input stays
+// enabled (the wire/control.ts gate stays false), and keys/buttons are
+// released when the last controller is removed or the session stops. The host
+// tracks each viewer's connection state, drops it
 // on failed, closed or the viewer's `bye`, and on stop sends `bye`, closes
 // every peer connection and data channel, stops the capture's tracks and
 // closes the signal. If the captured track ends (the browser's "Stop
@@ -33,7 +35,6 @@ import { evdev } from "../display.ts";
 import { KW } from "../kw.ts";
 import { BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, domCodeToLinux } from "../sdk.ts";
 import type { KernelHandle, Pty } from "../sdk.ts";
-import { setRemoteControlActive } from "./control.ts";
 
 export interface HostSnapshot {
 	room: string;
@@ -47,7 +48,7 @@ export interface HostSnapshot {
 	connected: number;
 	/** Human-readable connection/status message. */
 	status: string;
-	/** Remote-control state: the pending viewer request and current controller. */
+	/** Shared remote-control state: pending viewer requests and current controllers. */
 	control: HostControlState;
 	/** Terminal-access state: the pending viewer request and active terminal viewer. */
 	terminal: HostTerminalState;
@@ -69,12 +70,12 @@ export interface HostSession {
 	readonly id: string;
 	snapshot(): HostSnapshot;
 	subscribe(fn: () => void): () => void;
-	/** Grant the pending request (or the matching connected viewer) control. */
+	/** Approve a viewer for shared control (pending or connected); with no id, approve all pending. */
 	approveControl(viewerId?: string): void;
-	/** Deny the pending request (or the matching one). */
+	/** Deny a pending control request; with no id, deny all pending. */
 	denyControl(viewerId?: string): void;
-	/** Revoke the current controller's control and release held inputs. */
-	revokeControl(): void;
+	/** Revoke a controller (or, with no id, all controllers) and release held inputs when none remain. */
+	revokeControl(viewerId?: string): void;
 	/** Grant the pending terminal request (or the matching connected viewer) a shell. */
 	approveTerminal(viewerId?: string): void;
 	/** Deny the pending terminal request (or the matching one). */
@@ -93,7 +94,7 @@ interface ViewerEntry {
 	pendingCandidates: RTCIceCandidateInit[];
 }
 
-/** How often the host reports evdev's open state to the controller. */
+/** How often the host reports evdev's open state to each controller. */
 const CONTROL_POLL_MS = 500;
 /** Largest relative pointer step accepted from a controller (pixels). */
 const MAX_MOVE = 2000;
@@ -147,17 +148,17 @@ export function startHostSession(opts: HostOptions): HostSession {
 	const listeners = new Set<() => void>();
 	let stopped = false;
 	let status = signalKind === "broadcast" ? "Waiting for viewers…" : "Starting signaling…";
-	let pendingControl: string | null = null;
-	let controller: string | null = null;
+	let pendingControl: string[] = [];
+	let controllers: string[] = [];
 	let controlPoll: ReturnType<typeof setInterval> | null = null;
-	let lastInputState: RemoteInputState | null = null;
+	const lastInputStates = new Map<string, RemoteInputState>();
 	let pendingTerminal: string | null = null;
 	let terminalViewer: string | null = null;
 	let terminalPty: Pty | null = null;
 	let terminalReader: ReadableStreamDefaultReader<Uint8Array> | null = null;
 	let snap: HostSnapshot = {
 		room, shareUrl, mode: capture.mode, id, signalKind, viewers: 0, connected: 0, status,
-		control: { pending: null, controller: null },
+		control: { pending: [], controllers: [] },
 		terminal: { pending: null, active: null },
 	};
 
@@ -169,7 +170,7 @@ export function startHostSession(opts: HostOptions): HostSession {
 	const emit = (): void => {
 		snap = {
 			room, shareUrl, mode: capture.mode, id, signalKind, viewers: viewers.size, connected: connectedCount(), status,
-			control: { pending: pendingControl, controller },
+			control: { pending: [...pendingControl], controllers: [...controllers] },
 			terminal: { pending: pendingTerminal, active: terminalViewer },
 		};
 		for (const fn of [...listeners]) {
@@ -201,41 +202,49 @@ export function startHostSession(opts: HostOptions): HostSession {
 			controlPoll = null;
 		}
 	}
-	function pushInputState(entry: ViewerEntry, force = false): void {
+	function pushInputState(entry: ViewerEntry, viewerId: string, force = false): void {
 		const state = readInputState();
-		if (!force && lastInputState && sameInput(lastInputState, state)) return;
-		lastInputState = state;
+		const last = lastInputStates.get(viewerId);
+		if (!force && last && sameInput(last, state)) return;
+		lastInputStates.set(viewerId, state);
 		sendControl(entry, { type: "input-state", ...state });
 	}
 	function startControlPolling(): void {
-		stopControlPolling();
+		if (controlPoll !== null || controllers.length === 0) return;
 		controlPoll = setInterval(() => {
-			if (stopped || controller === null) {
+			if (stopped || controllers.length === 0) {
 				stopControlPolling();
 				return;
 			}
-			const entry = viewers.get(controller);
-			if (!entry) {
-				clearController(undefined, false);
-				emit();
-				return;
+			let changed = false;
+			for (const viewerId of [...controllers]) {
+				const entry = viewers.get(viewerId);
+				if (!entry) {
+					removeController(viewerId, undefined, false);
+					changed = true;
+					continue;
+				}
+				pushInputState(entry, viewerId);
 			}
-			pushInputState(entry);
+			if (changed) emit();
 		}, CONTROL_POLL_MS);
 	}
-	/** Clear the current controller, releasing its inputs and the host gate. */
-	function clearController(reason?: string, notify = false): void {
-		if (controller === null) return;
-		const viewerId = controller;
-		controller = null;
-		stopControlPolling();
-		lastInputState = null;
-		setRemoteControlActive(false);
-		try { evdev()?.releaseAll(); } catch { /* ignore */ }
+	/** Remove one controller, releasing inputs if it was the last. Returns whether it changed. */
+	function removeController(viewerId: string, reason?: string, notify = false): boolean {
+		const idx = controllers.indexOf(viewerId);
+		if (idx === -1) return false;
+		controllers.splice(idx, 1);
+		lastInputStates.delete(viewerId);
 		if (notify) {
 			const entry = viewers.get(viewerId);
 			if (entry) sendControl(entry, reason !== undefined ? { type: "control-revoked", reason } : { type: "control-revoked" });
 		}
+		if (controllers.length === 0) {
+			stopControlPolling();
+			lastInputStates.clear();
+			try { evdev()?.releaseAll(); } catch { /* ignore */ }
+		}
+		return true;
 	}
 
 	function handleViewerControl(viewerId: string, entry: ViewerEntry, raw: string): void {
@@ -245,32 +254,29 @@ export function startHostSession(opts: HostOptions): HostSession {
 		if (!data || typeof data !== "object") return;
 		const m = data as Record<string, unknown>;
 		if (m.type === "control-request") {
-			if (controller !== null) {
-				if (controller === viewerId) {
-					sendControl(entry, { type: "control-granted" });
-					pushInputState(entry, true);
-				} else sendControl(entry, { type: "control-denied", reason: "Another viewer has control" });
+			if (controllers.includes(viewerId)) {
+				sendControl(entry, { type: "control-granted" });
+				pushInputState(entry, viewerId, true);
 				return;
 			}
-			if (pendingControl !== null) {
-				if (pendingControl !== viewerId) sendControl(entry, { type: "control-denied", reason: "Another request is pending" });
-				return;
-			}
-			pendingControl = viewerId;
+			if (pendingControl.includes(viewerId)) return;
+			// One viewer can have several requests in flight; keep pending de-duplicated.
+			pendingControl.push(viewerId);
 			emit();
 			return;
 		}
 		if (m.type === "control-release") {
-			if (controller === viewerId) {
-				clearController(undefined, false);
-				emit();
-			} else if (pendingControl === viewerId) {
-				pendingControl = null;
-				emit();
+			let changed = false;
+			if (removeController(viewerId, undefined, false)) changed = true;
+			const pi = pendingControl.indexOf(viewerId);
+			if (pi !== -1) {
+				pendingControl.splice(pi, 1);
+				changed = true;
 			}
+			if (changed) emit();
 			return;
 		}
-		if (controller !== viewerId) return;
+		if (!controllers.includes(viewerId)) return;
 		if (m.type === "input-key") {
 			if (typeof m.code !== "string" || m.code.length === 0 || m.code.length > 64 || typeof m.down !== "boolean") return;
 			const ev = evdev();
@@ -314,45 +320,51 @@ export function startHostSession(opts: HostOptions): HostSession {
 
 	const approveControl = (viewerId?: string): void => {
 		if (stopped) return;
-		let target: string | null = null;
-		if (viewerId !== undefined) {
-			if (pendingControl === viewerId) target = viewerId;
-			else if (pendingControl === null && viewers.has(viewerId)) target = viewerId;
-			else return;
-		} else {
-			target = pendingControl;
+		const targets = viewerId !== undefined
+			? (viewers.has(viewerId) && (pendingControl.includes(viewerId) || !controllers.includes(viewerId)) ? [viewerId] : [])
+			: pendingControl.slice();
+		const valid = targets.filter((target) => viewers.has(target));
+		if (valid.length === 0) return;
+		pendingControl = pendingControl.filter((id) => !valid.includes(id));
+		for (const target of valid) {
+			const entry = viewers.get(target);
+			if (!entry) continue;
+			if (controllers.includes(target)) {
+				sendControl(entry, { type: "control-granted" });
+				pushInputState(entry, target, true);
+				continue;
+			}
+			controllers.push(target);
+			lastInputStates.delete(target);
+			sendControl(entry, { type: "control-granted" });
+			pushInputState(entry, target, true);
 		}
-		if (!target) return;
-		const entry = viewers.get(target);
-		if (!entry) return;
-		if (controller === target) {
-			if (pendingControl === target) pendingControl = null;
-			emit();
-			return;
-		}
-		if (controller !== null) clearController("Another viewer was granted control", true);
-		pendingControl = null;
-		controller = target;
-		lastInputState = null;
-		setRemoteControlActive(true);
-		try { evdev()?.releaseAll(); } catch { /* ignore */ }
-		sendControl(entry, { type: "control-granted" });
-		pushInputState(entry, true);
-		startControlPolling();
+		if (controllers.length > 0) startControlPolling();
 		emit();
 	};
 	const denyControl = (viewerId?: string): void => {
-		if (stopped || pendingControl === null) return;
-		if (viewerId !== undefined && viewerId !== pendingControl) return;
-		const target = pendingControl;
-		pendingControl = null;
-		sendControl(viewers.get(target), { type: "control-denied", reason: "Host denied the request" });
+		if (stopped || pendingControl.length === 0) return;
+		const targets = viewerId !== undefined
+			? pendingControl.filter((id) => id === viewerId)
+			: pendingControl.slice();
+		if (targets.length === 0) return;
+		pendingControl = pendingControl.filter((id) => !targets.includes(id));
+		for (const target of targets) {
+			sendControl(viewers.get(target), { type: "control-denied", reason: "Host denied the request" });
+		}
 		emit();
 	};
-	const revokeControl = (): void => {
-		if (stopped || controller === null) return;
-		clearController(undefined, true);
-		emit();
+	const revokeControl = (viewerId?: string): void => {
+		if (stopped) return;
+		const targets = viewerId !== undefined
+			? controllers.filter((id) => id === viewerId)
+			: controllers.slice();
+		if (targets.length === 0) return;
+		let changed = false;
+		for (const target of targets) {
+			if (removeController(target, undefined, true)) changed = true;
+		}
+		if (changed) emit();
 	};
 
 	// ---- terminal access ----------------------------------------------------
@@ -593,8 +605,8 @@ export function startHostSession(opts: HostOptions): HostSession {
 		const cur = viewers.get(viewerId);
 		if (!cur || (entry && cur !== entry)) return;
 		viewers.delete(viewerId);
-		if (controller === viewerId) clearController(undefined, false);
-		if (pendingControl === viewerId) pendingControl = null;
+		removeController(viewerId, undefined, false);
+		pendingControl = pendingControl.filter((id) => id !== viewerId);
 		if (terminalViewer === viewerId) clearTerminal(undefined, false);
 		if (pendingTerminal === viewerId) pendingTerminal = null;
 		cur.pc.onicecandidate = null;
@@ -674,7 +686,7 @@ export function startHostSession(opts: HostOptions): HostSession {
 		}
 		channel.onopen = () => {
 			if (stopped || viewers.get(viewerId) !== entry) return;
-			if (controller === viewerId) pushInputState(entry, true);
+			if (controllers.includes(viewerId)) pushInputState(entry, viewerId, true);
 		};
 		channel.onmessage = (ev) => {
 			if (stopped || viewers.get(viewerId) !== entry) return;
@@ -684,12 +696,9 @@ export function startHostSession(opts: HostOptions): HostSession {
 		channel.onclose = () => {
 			if (viewers.get(viewerId) !== entry) return;
 			let changed = false;
-			if (controller === viewerId) {
-				clearController(undefined, false);
-				changed = true;
-			}
-			if (pendingControl === viewerId) {
-				pendingControl = null;
+			if (removeController(viewerId, undefined, false)) changed = true;
+			if (pendingControl.includes(viewerId)) {
+				pendingControl = pendingControl.filter((id) => id !== viewerId);
 				changed = true;
 			}
 			if (changed) emit();
@@ -731,12 +740,9 @@ export function startHostSession(opts: HostOptions): HostSession {
 				setStatus(viewers.size ? "A viewer disconnected." : "Waiting for viewers…");
 			} else if (st === "disconnected") {
 				let changed = false;
-				if (controller === viewerId) {
-					clearController(undefined, false);
-					changed = true;
-				}
-				if (pendingControl === viewerId) {
-					pendingControl = null;
+				if (removeController(viewerId, undefined, false)) changed = true;
+				if (pendingControl.includes(viewerId)) {
+					pendingControl = pendingControl.filter((id) => id !== viewerId);
 					changed = true;
 				}
 				if (terminalViewer === viewerId) {
@@ -820,12 +826,11 @@ export function startHostSession(opts: HostOptions): HostSession {
 		unsubscribeStatus();
 		unsubscribeMessage();
 		stopControlPolling();
-		pendingControl = null;
-		clearController(undefined, false);
-		lastInputState = null;
+		pendingControl = [];
+		controllers = [];
+		lastInputStates.clear();
 		pendingTerminal = null;
 		clearTerminal(undefined, false);
-		setRemoteControlActive(false);
 		try { evdev()?.releaseAll(); } catch { /* ignore */ }
 		for (const track of tracks) {
 			try { track.removeEventListener("ended", onTrackEnded); } catch { /* ignore */ }

@@ -79,15 +79,27 @@ their top):
   `launcher.ts` (how an app runs), `docs.ts` (the Docs window: the docs
   site in a credentialless iframe, in the page's theme), `installer.ts` (an app's install, out
   of sight), `showcase.ts`, `wire.ts` (the Wire window: share this session
-  over WebRTC and grant/revoke remote control; `wire/` has capture,
-  signaling, host/viewer sessions and the `wire-control` DataChannel
-  with remote evdev input injection (and a focused-terminal keyboard
-  fallback when no guest display input device is open), the `wire-terminal`
-  DataChannel with a host-spawned `vm.spawn()` pty and the viewer's WTerm
-  panel (`wire/terminal.ts`), and the host input gate in `wire/control.ts`;
-  `?wire=<room>` in `entry.ts` opens `wire-viewer.tsx` without booting the
-  kernel; `KW_WIRE` or `?wireSignal=` selects the WebSocket relay in
-  `cloudflare/wire/`, else `BroadcastChannel` for same-browser tabs).
+  over WebRTC and approve/revoke players with shared control — several
+  viewers and the host can use the guest display's input at once, and the
+  host's local input stays enabled; `wire/` has capture, signaling,
+  host/viewer sessions and the `wire-control` DataChannel with remote evdev
+  input injection (and a focused-terminal keyboard fallback when no guest
+  display input device is open), the `wire-terminal` DataChannel with a
+  host-spawned `vm.spawn()` pty and the viewer's WTerm panel
+  (`wire/terminal.ts`), `qr.ts` (the share-link QR SVG, `uqr`), and
+  `auto.ts` (auto host sharing for `?wirehost=1`: starts a host session on
+  the guest display when it opens, posts snapshots to the parent frame and
+  takes approve/deny/revoke commands from it); `components/QrCode.tsx` draws
+  the QR in the Wire window and the host dashboard; `?wire=<room>` in
+  `entry.ts` opens `wire-viewer.tsx` without booting the kernel; `?host=N`
+  (1 to 4, default 3) opens `host.tsx`, the RubyOS host dashboard: N
+  same-origin iframes of this page launched with `?wirehost=1&data=0`, each
+  its own kernel, Wire room and share-link QR, with the room's pending/active
+  players controlled over postMessage; `KW_WIRE` or `?wireSignal=` selects
+  the WebSocket relay in `cloudflare/wire/`, else `BroadcastChannel` for
+  same-browser tabs. `wire/control.ts`'s `isRemoteControlActive()` gate
+  stays false under shared control (display.ts/Display.tsx still consult
+  it).
 - `apps/`: the launcher's apps (Launcher, below); `apps/sdlwl.ts`,
   `apps/xkms.ts` and `apps/xwl.ts` are what the SDL Wayland games, the
   apps on X on the DRM device and the Xwayland apps share.
