@@ -2,24 +2,19 @@
 // Copyright (C) 2026 Pooya Parsa <pooya@pi0.io>
 // The standalone Wire viewer page (entry.ts routes ?wire=<room> and
 // /wire?room=<room> here, without booting the desktop or kernel): a dark
-// full-viewport page with the Wire brand, "Watching session <room>", a
-// status pill ("Waiting for host…", "Connected", "Host ended the session",
-// "Disconnected/reconnecting…"), a read-only video element (autoPlay,
-// playsInline, muted), a fullscreen button, a remote-control bar
-// (#wire-viewer-control-status, #wire-viewer-control, #wire-viewer-release)
-// and a footer note. ViewerSession (wire/viewer.ts) handles signaling,
-// WebRTC, reconnecting and control/input; Reconnect calls session.retry().
-// While control.phase is "granted" the bar offers Release control and the
-// video captures keyboard, tablet-pointer or locked-mouse input through
+// full-viewport page with one top bar holding the Wire brand, session id,
+// connection status, access/control/terminal notices and buttons, signaling
+// kind and fullscreen button. Below it is the host's video, or the guest
+// terminal panel while terminal.phase is "granted". ViewerSession
+// (wire/viewer.ts) handles signaling, WebRTC, reconnecting, control and
+// terminal access; Reconnect calls session.retry().
+// While control.phase is "granted" the top bar offers Release control and
+// the video captures keyboard, tablet-pointer or locked-mouse input through
 // wire/pointer.ts (detached and released on revoke, disconnect or unmount).
-// Terminal access is separate: a second bar (#wire-viewer-terminal-bar) shows
-// the terminal phase (#wire-viewer-terminal-status) with Request terminal
-// (#wire-viewer-terminal) or Close terminal (#wire-viewer-terminal-release).
-// While terminal.phase is "granted" a terminal panel
-// (#wire-viewer-terminal-panel, #wire-viewer-terminal) overlays the video,
-// running WTerm through wire/terminal.ts with output from
-// session.onTerminalData and input via session.sendTerminalInput; closing or
-// losing the grant disposes it.
+// Terminal access is separate: the top bar shows Request terminal / Back to
+// video and the terminal panel runs WTerm through wire/terminal.ts with
+// output from session.onTerminalData and input via session.sendTerminalInput;
+// closing or losing the grant disposes it.
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { FullscreenIcon, WireIcon } from "./components/icons.tsx";
@@ -43,16 +38,6 @@ const controlDot: Record<ViewerSnapshot["control"]["phase"], string> = {
 	revoked: "bg-warn",
 };
 
-function controlStatusText(control: { phase: ViewerSnapshot["control"]["phase"]; message?: string }): string {
-	switch (control.phase) {
-		case "requesting": return "Waiting for host approval…";
-		case "granted": return "Control granted";
-		case "denied": return control.message || "Control request denied.";
-		case "revoked": return control.message || "Control was revoked.";
-		default: return control.message || "Read-only";
-	}
-}
-
 type TerminalPhase = "none" | "requesting" | "granted" | "denied" | "revoked" | "ended" | "error";
 
 interface TerminalState {
@@ -72,15 +57,27 @@ const terminalDot: Record<TerminalPhase, string> = {
 	error: "bg-err",
 };
 
-function terminalStatusText(terminal: TerminalState): string {
+const PILL = "inline-flex flex-none items-center gap-1.5 rounded-full border border-line bg-bg px-2 py-0.5 text-[11.5px] text-muted";
+
+function controlLabel(control: { phase: ViewerSnapshot["control"]["phase"]; message?: string }): string | null {
+	switch (control.phase) {
+		case "requesting": return "Control requested";
+		case "granted": return "Control granted";
+		case "denied": return "Control denied";
+		case "revoked": return "Control revoked";
+		default: return null;
+	}
+}
+
+function terminalLabel(terminal: TerminalState): string | null {
 	switch (terminal.phase) {
-		case "requesting": return "Waiting for host approval…";
+		case "requesting": return "Terminal requested";
 		case "granted": return "Terminal connected";
-		case "denied": return terminal.message || "Terminal request denied.";
-		case "revoked": return terminal.message || "Terminal access was revoked.";
-		case "ended": return terminal.message || "Terminal ended.";
-		case "error": return terminal.message || "Terminal error.";
-		default: return "Terminal: off";
+		case "denied": return "Terminal denied";
+		case "revoked": return "Terminal revoked";
+		case "ended": return "Terminal ended";
+		case "error": return "Terminal error";
+		default: return null;
 	}
 }
 
@@ -103,8 +100,21 @@ function WireViewer({ room }: { room: string }) {
 	const connected = phase === "connected";
 	const granted = connected && control.phase === "granted";
 	const terminalOpen = terminal.phase === "granted";
+	const readOnly = !granted && !terminalOpen;
 	const terminalOpenRef = useRef(terminalOpen);
 	terminalOpenRef.current = terminalOpen;
+
+	const controlHint = input.tablet
+		? "Move the pointer over the video and click to control."
+		: input.mouse
+			? pointerLocked
+				? "Mouse captured. Press Esc to release the pointer."
+				: "Click the video to capture the mouse."
+			: "Keyboard controls the focused terminal; start a GUI app for mouse control.";
+	const controlText = controlLabel(control);
+	const terminalText = terminalLabel(terminal);
+	const signalText = snap?.signalKind === "websocket" ? "WebSocket" : snap?.signalKind === "broadcast" ? "Local" : "";
+	const signalTitle = snap?.signalKind === "websocket" ? "WebSocket signaling" : snap?.signalKind === "broadcast" ? "Local signaling" : undefined;
 
 	useEffect(() => {
 		const s = startViewerSession({ room });
@@ -227,72 +237,60 @@ function WireViewer({ room }: { room: string }) {
 
 	return (
 		<div ref={frame} className="fixed inset-0 flex flex-col bg-bg font-sans text-fg">
-			<header className="flex flex-none flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-surface px-3 py-2 sm:px-4">
-				<div className="flex min-w-0 items-center gap-2">
-					<span className="grid h-8 w-8 flex-none place-items-center rounded-lg text-white" style={{ background: "linear-gradient(135deg, #7c3aed, #2e1065)" }} aria-hidden="true">
-						<WireIcon size={16} />
+			<header className="flex flex-none items-center gap-2 overflow-x-auto border-b border-line bg-surface px-3 py-2 whitespace-nowrap sm:px-4">
+				<div className="flex min-w-0 flex-none items-center gap-2">
+					<span className="grid h-7 w-7 flex-none place-items-center rounded-lg text-white" style={{ background: "linear-gradient(135deg, #7c3aed, #2e1065)" }} aria-hidden="true">
+						<WireIcon size={14} />
 					</span>
-					<div className="min-w-0">
-						<div className="flex min-w-0 items-baseline gap-2">
-							<span className="text-[14px] font-semibold tracking-tight">Wire</span>
-							<span className="truncate text-[12px] text-muted">
-								Watching session <span className="font-mono text-fg">{room}</span>
-							</span>
-						</div>
-					</div>
+					<span className="text-[13.5px] font-semibold tracking-tight">Wire</span>
+					<span className="max-w-[180px] truncate text-[11.5px] text-muted sm:max-w-[260px]">
+						session <span className="font-mono text-fg">{room}</span>
+					</span>
 				</div>
-				<div className="ml-auto flex min-w-0 items-center gap-2">
-					<span id="wire-viewer-status" data-phase={phase} role="status" aria-live="polite" className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-line bg-bg px-2.5 py-1 text-[12px] text-muted">
+				<div className="ml-auto flex flex-none items-center gap-1.5">
+					<span id="wire-viewer-status" data-phase={phase} role="status" aria-live="polite" className={PILL} title={status}>
 						<span aria-hidden="true" className={`h-1.5 w-1.5 flex-none rounded-full ${dot[phase]}`} />
-						<span className="truncate">{status}</span>
+						<span className="max-w-[180px] truncate">{status}</span>
 					</span>
+					{readOnly && <span id="wire-viewer-access" className={PILL}>Read-only</span>}
+					{controlText && (
+						<span
+							id="wire-viewer-control-status" data-phase={control.phase} role="status" aria-live="polite"
+							className={PILL} title={control.message ?? (granted ? controlHint : undefined)}
+						>
+							<span aria-hidden="true" className={`h-1.5 w-1.5 flex-none rounded-full ${controlDot[control.phase]}`} />
+							{controlText}
+						</span>
+					)}
+					{connected && (control.phase === "none" || control.phase === "denied" || control.phase === "revoked") && (
+						<button id="wire-viewer-control" type="button" className="btn btn-sm flex-none" onClick={() => session?.requestControl()}>Request control</button>
+					)}
+					{connected && control.phase === "granted" && (
+						<button id="wire-viewer-release" type="button" className="btn btn-sm flex-none" title={controlHint} onClick={() => session?.releaseControl()}>Release control</button>
+					)}
+					{terminalText && (
+						<span
+							id="wire-viewer-terminal-status" data-phase={terminal.phase} role="status" aria-live="polite"
+							className={PILL} title={termError ?? terminal.message}
+						>
+							<span aria-hidden="true" className={`h-1.5 w-1.5 flex-none rounded-full ${terminalDot[terminal.phase]}`} />
+							{terminalText}
+						</span>
+					)}
+					{connected && (terminal.phase === "none" || terminal.phase === "denied" || terminal.phase === "revoked" || terminal.phase === "ended" || terminal.phase === "error") && (
+						<button id="wire-viewer-terminal" type="button" className="btn btn-sm flex-none" onClick={() => session?.requestTerminal()}>Request terminal</button>
+					)}
+					{terminalOpen && (
+						<button id="wire-viewer-terminal-release" type="button" className="btn btn-sm flex-none" onClick={() => session?.releaseTerminal()}>Back to video</button>
+					)}
+					{signalText && (
+						<span id="wire-viewer-signal" className="hidden flex-none text-[11px] text-faint lg:inline" title={signalTitle}>{signalText}</span>
+					)}
 					<button id="wire-viewer-fullscreen" type="button" className="btn btn-sm flex-none" onClick={toggleFullscreen} title={fullscreen ? "Exit fullscreen" : "Fullscreen"} aria-label={fullscreen ? "Exit fullscreen" : "Fullscreen"}>
 						<FullscreenIcon on={fullscreen} />
 					</button>
 				</div>
 			</header>
-
-			<div id="wire-viewer-control-bar" className="flex flex-none flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line bg-surface px-3 py-2 text-[12px] sm:px-4">
-				<span id="wire-viewer-control-status" data-phase={control.phase} role="status" aria-live="polite" className="inline-flex min-w-0 items-center gap-1.5 text-muted">
-					<span aria-hidden="true" className={`h-1.5 w-1.5 flex-none rounded-full ${controlDot[control.phase]}`} />
-					<span className="truncate">{controlStatusText(control)}</span>
-				</span>
-				{connected && (control.phase === "none" || control.phase === "denied" || control.phase === "revoked") && (
-					<button id="wire-viewer-control" type="button" className="btn btn-sm flex-none" onClick={() => session?.requestControl()}>Request control</button>
-				)}
-				{connected && control.phase === "granted" && (
-					<>
-						<button id="wire-viewer-release" type="button" className="btn btn-sm flex-none" onClick={() => session?.releaseControl()}>Release control</button>
-						<span id="wire-viewer-control-hint" className="min-w-0 text-[11.5px] text-muted">
-							{input.tablet
-								? "Move the pointer over the video and click to control."
-								: input.mouse
-									? pointerLocked
-										? "Mouse captured. Press Esc to release the pointer."
-										: "Click the video to capture the mouse."
-									: "Keyboard controls the focused terminal; start a GUI app for mouse control."}
-						</span>
-					</>
-				)}
-			</div>
-
-			<div id="wire-viewer-terminal-bar" className="flex flex-none flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line bg-surface px-3 py-2 text-[12px] sm:px-4">
-				<span id="wire-viewer-terminal-status" data-phase={terminal.phase} role="status" aria-live="polite" className="inline-flex min-w-0 items-center gap-1.5 text-muted">
-					<span aria-hidden="true" className={`h-1.5 w-1.5 flex-none rounded-full ${terminalDot[terminal.phase]}`} />
-					<span className="truncate">{terminalOpen && termError ? termError : terminalStatusText(terminal)}</span>
-				</span>
-				{connected && (terminal.phase === "none" || terminal.phase === "denied" || terminal.phase === "revoked" || terminal.phase === "ended" || terminal.phase === "error") && (
-					<button id="wire-viewer-terminal" type="button" className="btn btn-sm flex-none" onClick={() => session?.requestTerminal()}>Request terminal</button>
-				)}
-				{terminalOpen && (
-					<>
-						<button id="wire-viewer-terminal-release" type="button" className="btn btn-sm flex-none" onClick={() => session?.releaseTerminal()}>Close terminal</button>
-						<span className="min-w-0 text-[11.5px] text-muted">
-							Keys go to a separate guest shell, not the host's terminal.
-						</span>
-					</>
-				)}
-			</div>
 
 			<main className="relative min-h-0 flex-1 bg-black">
 				<video
@@ -334,13 +332,6 @@ function WireViewer({ room }: { room: string }) {
 						className="absolute inset-0 z-20 flex flex-col bg-black"
 						onClick={(e) => { if (!(e.target instanceof Element && e.target.closest("button"))) termView.current?.focus(); }}
 					>
-						<div className="flex flex-none items-center justify-between gap-2 border-b border-line bg-surface px-3 py-2 text-[12px] sm:px-4">
-							<span className="inline-flex min-w-0 items-center gap-1.5 text-muted">
-								<span aria-hidden="true" className={`h-1.5 w-1.5 flex-none rounded-full ${terminalDot.granted}`} />
-								Guest terminal
-							</span>
-							<button id="wire-viewer-terminal-close" type="button" className="btn btn-sm flex-none" onClick={() => session?.releaseTerminal()}>Back to video</button>
-						</div>
 						{termError && (
 							<div id="wire-viewer-terminal-error" role="alert" className="flex-none border-b border-err/30 bg-err/10 px-3 py-2 text-[12px] leading-snug text-fg sm:px-4">
 								{termError}
@@ -354,21 +345,6 @@ function WireViewer({ room }: { room: string }) {
 					</section>
 				)}
 			</main>
-
-			<footer className="flex flex-none flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-line bg-surface px-3 py-2 text-[11.5px] text-faint sm:px-4">
-				<span>
-					{terminalOpen
-						? termError
-							? "The guest terminal could not start. Close it and try again."
-							: "Guest terminal connected. The host can close it at any time."
-						: granted
-							? "You have control. The host can revoke it at any time."
-							: "You are watching read-only. Your keyboard and mouse are not sent to the host."}
-				</span>
-				<span id="wire-viewer-signal" className="hidden sm:inline">
-					{snap?.signalKind === "websocket" ? "WebSocket signaling" : snap?.signalKind === "broadcast" ? "Local signaling" : ""}
-				</span>
-			</footer>
 		</div>
 	);
 }
