@@ -211,6 +211,14 @@ lines of `=`). Building or deploying the page needs no kernel toolchain.
   `?kernel=<id>&distro=<name>`. `config.ts` picks the selected kernel's
   UP/SMP URLs, distro list and default; a single-kernel build (no catalog)
   behaves as before.
+  The local catalog can also include a **RubyOS** distro under
+  `vendor/kernels/linux-4.19/distro/rubyos.ext4` (the RubyOS AArch64 Linux
+  userspace target packaged as an ext4 kwroot image; not built by
+  `guest/build.sh` and not staged in production until a release asset exists).
+  When the selected guest is `rubyos`, `display.ts` opens the Display window
+  maximized, offers the viewport content box scaled to fit kwfb's 1M-pixel
+  limit, and RubyOS re-layouts live through the 4.19 `kwfb` desired-mode
+  ioctl; `CATALOG_DISTRO_LABELS` names it "RubyOS".
   In production `.github/workflows/pages.yml` stages the catalog (building
   with `KW_LOCAL=1`): **Linux 7.3.8** (stable; upstream release bundle and
   Alpine/Debian erofs, plus LibreELEC from fork `libreelec-v0.1`; default

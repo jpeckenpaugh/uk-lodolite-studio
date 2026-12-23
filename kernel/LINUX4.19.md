@@ -25,6 +25,19 @@ and `kernel/tools/fix-wasm-name-count.py` before lowering.
 compressed erofs images; the Alpine 3.24.4 image is ext4
 (`KW_DISTRO_FORMATS=ext4`, `vendor/build/distro/alpine.ext4`).
 
+RubyOS's AArch64 Linux userspace target can be staged as another ext4 distro
+on this kernel (`rubyos.ext4`):
+
+```sh
+node js/cli.ts --distro vendor/build/rubyos.ext4 --display=1280x720 --mem 512
+```
+
+Its `/dev/fb0` display follows the viewport and re-layouts live when the
+viewport changes. That uses `kwfb`'s private `KWFB_IOCTL_DESIRED` (`0x46F0`)
+ioctl (in `drivers/video/fbdev/kwfb.c` in this series), which returns the
+host's currently desired mode to userspace; RubyOS then unmaps, calls
+`FBIOPUT_VSCREENINFO`, remaps the new buffer and resizes its desktop.
+
 ## Status
 
 - UP and SMP kernels boot to the base shell and to Alpine 3.24.4 (ext4) as
@@ -40,6 +53,10 @@ compressed erofs images; the Alpine 3.24.4 image is ext4
   because 4.19's cpuset controller is cgroup v1-only (no cgroup2 cpuset).
 
 ## Notes on the 4.19 adaptation
+
+- The `kwfb` driver has a private `KWFB_IOCTL_DESIRED` (`0x46F0`) ioctl so a
+  userspace framebuffer client can ask the host for its current desired mode
+  at runtime; RubyOS uses it to re-layout live when the page viewport changes.
 
 - `THREAD_INFO_IN_TASK` keeps a task's CPU in `task_struct::cpu`, so wasm
   reads that for `smp_processor_id()` instead of `thread_info.cpu`.
