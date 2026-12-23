@@ -74,7 +74,7 @@ export function showChooser(catalog: readonly CatalogKernel[], params: URLSearch
 	wrap.id = "kw-choose";
 	wrap.innerHTML = `<div class="panel" role="dialog" aria-modal="true" aria-labelledby="kw-choose-title">
 		<h1 id="kw-choose-title">Choose a machine</h1>
-		<p class="sub">Pick a kernel and a distro to boot. You can change this later with <code>?choose=1</code> or in Settings.</p>
+		<p class="sub">Pick a kernel and a distro to boot. You can switch machines again later from the Dock.</p>
 		<div class="kernels" id="kw-kernels"></div>
 		<div class="distros"><div class="label">Distro</div><div class="chips" id="kw-distros"></div></div>
 		<div class="foot"><label><input type="checkbox" id="kw-remember" checked> Remember my choice on this browser</label>

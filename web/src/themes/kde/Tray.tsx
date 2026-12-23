@@ -29,6 +29,7 @@ import { TransfersItem, TransfersPanel } from "../../components/applets/Transfer
 import { UsbItem, UsbPanel } from "../../components/applets/Usb.tsx";
 import { BarPopover, ControlCenter, type CcClose, type PopoverProps } from "../../components/ControlCenter.tsx";
 import { ControlIcon, ErrIcon } from "../../components/icons.tsx";
+import { KERNEL_CATALOG, loadSettings, savedKernel } from "../../config.ts";
 import { useStore } from "../../store.ts";
 import { toggleSection, useFocusedSection } from "../../sysapps.ts";
 import { BIcon } from "./icons.tsx";
@@ -58,6 +59,22 @@ const EXPANDER = "kde-tray-expander";
 /** The popups' controls: a press on one does not close the open popup (its click toggles or switches). */
 const onControl = (t: EventTarget | null) => !!(t as Element | null)?.closest?.("[data-pop]");
 
+/** Open the machine chooser again, keeping the current kernel and distro preselected. */
+function chooseMachine() {
+	const u = new URL(location.href);
+	u.searchParams.set("choose", "1");
+	if (!u.searchParams.has("kernel")) {
+		const saved = savedKernel();
+		const k = KERNEL_CATALOG.find((x) => x.id === saved) ?? KERNEL_CATALOG.find((x) => x.status === "stable") ?? KERNEL_CATALOG[0];
+		if (k) u.searchParams.set("kernel", k.id);
+	}
+	if (!u.searchParams.has("distro")) {
+		const d = loadSettings().distro;
+		if (d) u.searchParams.set("distro", d);
+	}
+	location.assign(u);
+}
+
 /** Closed by Esc after a keyboard open: back to its control. */
 function closer(anchor: string) {
 	return (how: CcClose) => {
@@ -84,6 +101,12 @@ export function Tray() {
 				<button id="tb-errors" type="button" className="tb-btn kde-tray-err" aria-label={`Errors: ${errors}`} aria-pressed={section === "errors"}
 					data-tip="Errors" data-tip-sub={`${errors} error${errors === 1 ? "" : "s"}: System, Errors`} onMouseDown={(e) => e.preventDefault()} onClick={() => toggleSection("errors")}>
 					<ErrIcon size={16} />{errors > 0 && <span className="kde-tray-count">{errors}</span>}
+				</button>
+			)}
+			{KERNEL_CATALOG.length > 1 && (
+				<button id="kde-choose-machine" type="button" className="tb-btn kde-tray-choose" aria-label="Choose a machine"
+					data-tip="Choose a machine" data-tip-sub="Switch Linux version or distro" onMouseDown={(e) => e.preventDefault()} onClick={chooseMachine}>
+					<BIcon name="computer" size={22} />
 				</button>
 			)}
 			{SHOWN.map(({ id, Item }) => <Item key={id} open={pop?.view === id} onToggle={(kb) => togglePop(id, kb)} />)}
