@@ -90,15 +90,19 @@ their top):
   `auto.ts` (auto host sharing for `?wirehost=1`: starts a host session on
   the guest display when it opens, posts snapshots to the parent frame and
   takes approve/deny/revoke commands from it); `components/QrCode.tsx` draws
-  the QR in the Wire window and the host dashboard; `?wire=<room>` in
-  `entry.ts` opens `wire-viewer.tsx` without booting the kernel; `?host=N`
-  (1 to 4, default 3) opens `host.tsx`, the RubyOS Host desktop: one top bar
-  and one dock with N RubyOS windows (tiled, draggable, minimizable,
-  maximizable, each a same-origin iframe of this page launched with
-  `?wirehost=1&kiosk=1&data=0` so it shows only its guest framebuffer), each
-  its own kernel and Wire room; each window's title bar has a collapsible
-  share panel with its QR, link and pending/active players controlled over
-  postMessage. `?kiosk=1` (`config.ts`, `main.tsx` sets `data-kiosk` on
+  the QR in the Wire window and in the extra RubyOS windows; `?wire=<room>`
+  in `entry.ts` opens `wire-viewer.tsx` without booting the kernel. RubyOS is
+  a page app (`apps/system/rubyos.ts`, opened by `rubyos.tsx`): each launch
+  adds a new WM window (`rubyos-2`, `rubyos-3`, …) on the real page desktop
+  whose content is a collapsible share panel (QR, link, pending/active
+  players controlled over postMessage) above a same-origin kiosk iframe of
+  this page (`?wirehost=1&kiosk=1&data=0`) showing only that instance's
+  guest framebuffer, in its own Wire room. The opened windows use meta id
+  `rubyos-window` (not an app id) so the pinned `rubyos` tile always opens
+  another window and each window gets its own Dock tile. `?host=N`
+  (`config.ts` `hostInstances`, 1 to 4, default 3; `entry.ts` fills in the
+  RubyOS kernel/distro defaults) boots the normal page and opens N-1 extra
+  RubyOS windows. `?kiosk=1` (`config.ts`, `main.tsx` sets `data-kiosk` on
   `<html>`, style.css hides the page chrome and pins `#win-display` to the
   viewport). `KW_WIRE` or `?wireSignal=` selects the WebSocket relay in
   `cloudflare/wire/`, else `BroadcastChannel` for same-browser tabs.

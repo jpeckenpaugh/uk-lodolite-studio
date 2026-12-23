@@ -231,15 +231,23 @@
 //   ?simulate=nojspi,oom,lowmem        URL only: fake a failure (for tests)
 //   ?wirehost=1                        URL only: auto-share this instance's guest display over
 //                                      Wire as soon as the display opens (#fb), restarting the
-//                                      session if the capture ends; the host dashboard (?host=)
-//                                      launches its iframes with it and controls them over
-//                                      postMessage (wire/auto.ts, host.tsx). Off by default.
+//                                      session if the capture ends; the RubyOS windows
+//                                      (rubyos.tsx) launch their kiosk iframes with it and
+//                                      control them over postMessage (wire/auto.ts). Off by default.
 //   ?kiosk=1                           URL only: hide the page's chrome (top bar, Dock, keys,
 //                                      launcher, overlays) and every window but #win-display,
 //                                      which fills the viewport borderless (style.css,
-//                                      :root[data-kiosk]); the host dashboard's iframes load it
-//                                      so each one is just a RubyOS screen in a host window.
+//                                      :root[data-kiosk]); the RubyOS windows' iframes load it
+//                                      so each one is just a RubyOS screen inside its window.
 //                                      Off by default.
+//   ?host=N                            URL only: host RubyOS on the real page: entry.ts picks
+//                                      the RubyOS kernel and distro if the URL does not (a
+//                                      catalog entry with a rubyos image, preferring 4.19, and
+//                                      distro=rubyos) and skips the chooser, then main.tsx
+//                                      opens N - 1 extra RubyOS windows (2 to 4; ?host with no
+//                                      value: 3; 1: no extras; anything else: not host mode)
+//                                      under the one real top bar and Dock, each window with
+//                                      its own guest, Wire room and QR (rubyos.tsx).
 import { DEFAULT_MEMORY_FALLBACK_MIB, MAX_CPUS, autoMemoryMiB, glUrl, kernelSmpUrl as defaultKernelSmpUrl, kernelUrl as defaultKernelUrl, opfsBlocker, vkShaderUrl, webCpuBlocker } from "./sdk.ts";
 import { distros as DISTROS, kernelCatalog } from "virtual:unkernel-kernel";
 import { autoSuspendDefault, parseAutoSuspend } from "./autosuspend.ts";
@@ -326,6 +334,13 @@ const pageRef = (u: URL) => (u.origin === location.origin ? u.pathname : u.href)
 function dataSizeParam(v: string | null): number {
 	const n = v !== null && /^\d+$/.test(v) ? Number(v) : NaN;
 	return n >= DATA_SIZE_DEFAULT && n <= 1024 ? n : DATA_SIZE_DEFAULT;
+}
+
+/** ?host=: absent or invalid 0 (not host mode), empty 3, else 1 to 4. */
+function hostInstancesParam(v: string | null): number {
+	if (v === null) return 0;
+	if (v === "") return 3;
+	return /^[1-4]$/.test(v) ? Number(v) : 0;
 }
 
 /** The command line without ?append=. */
@@ -467,6 +482,8 @@ export interface Config {
 	wireHost: boolean;
 	/** ?kiosk=1 (URL only): no page chrome, only the guest display filling the viewport (style.css :root[data-kiosk]). */
 	kiosk: boolean;
+	/** ?host=N (URL only): open N - 1 extra RubyOS windows on the real page (0: not host mode; ?host with no value: 3). */
+	hostInstances: number;
 	/** Seconds the tab is hidden before the page suspends the machine by itself (0: at once), or null: never (?autosuspend=, autosuspend.ts). */
 	autosuspend: number | null;
 	/** The Auto-suspend option: "0", "now" or seconds. */
@@ -888,6 +905,7 @@ export function readConfig(search: string = location.search, saved: Record<strin
 		simulate: (url.get("simulate") || "").split(",").filter(Boolean),
 		wireHost: url.get("wirehost") === "1",
 		kiosk: url.get("kiosk") === "1",
+		hostInstances: hostInstancesParam(url.get("host")),
 		autosuspend: autosuspend.delayS,
 		autosuspendParam: autosuspend.value,
 		autosuspendDefault: autoSuspendDefault(mobile),

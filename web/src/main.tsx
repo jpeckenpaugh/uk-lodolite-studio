@@ -40,8 +40,9 @@ if (/Macintosh/.test(navigator.userAgent) && !navigator.maxTouchPoints) {
 }
 
 const cfg = (KW.config = readConfig());
-// ?kiosk=1 (host.tsx's iframes): mark the root before the first render so the
-// kiosk rules (style.css) hide the page chrome with no flash.
+// ?kiosk=1 (the RubyOS windows' iframes, rubyos.tsx): mark the root before the
+// first render so the kiosk rules (style.css) hide the page chrome with no
+// flash.
 if (cfg.kiosk) document.documentElement.dataset.kiosk = "1";
 else delete document.documentElement.dataset.kiosk;
 const ui = createUi(cfg);
@@ -125,5 +126,13 @@ if (ui.state() !== "error") {
 		}
 		clearTimeout(timer);
 		mod.start();
+		if (cfg.hostInstances > 1) {
+			try {
+				const { openRubyOSWindows } = await import("./rubyos.tsx");
+				openRubyOSWindows(cfg.hostInstances - 1);
+			} catch (e) {
+				console.warn("[rubyos] could not open extra RubyOS windows", e);
+			}
+		}
 	}, (e: Error) => ui.fail("preflight", `Feature check crashed: ${e.message}`, e.stack));
 }
