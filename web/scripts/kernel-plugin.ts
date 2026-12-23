@@ -44,6 +44,7 @@ const CATALOG_DISTRO_LABELS: Readonly<Record<string, string>> = {
 	alpine: "Alpine 3.24",
 	debian: "Debian 13",
 	libreelec: "LibreELEC 12 (Kodi)",
+	rubyos: "RubyOS",
 	tinycore: "Tiny Core 17.0",
 };
 
