@@ -128,8 +128,8 @@ if (ui.state() !== "error") {
 		mod.start();
 		if (cfg.hostInstances > 1) {
 			try {
-				const { openRubyOSWindows } = await import("./rubyos.tsx");
-				openRubyOSWindows(cfg.hostInstances - 1);
+				const { autoOpenRubyOSWindows } = await import("./rubyos.tsx");
+				autoOpenRubyOSWindows(cfg.hostInstances - 1);
 			} catch (e) {
 				console.warn("[rubyos] could not open extra RubyOS windows", e);
 			}

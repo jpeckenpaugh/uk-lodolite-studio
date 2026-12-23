@@ -109,7 +109,7 @@ function coerceHost(v: unknown): HostSnapshot | null {
 	};
 }
 
-/** The body of a single opened RubyOS window: share panel on top, kiosk iframe filling the rest. */
+/** The body of a single opened RubyOS window: a kiosk iframe filling the whole body, with the share panel overlaying its top edge (never shortening it). */
 export function RubyOSWindow({ index }: { index: number }) {
 	const [url] = useState(instanceUrl);
 	const [snap, setSnap] = useState<HostSnapshot | null>(null);
@@ -204,9 +204,21 @@ export function RubyOSWindow({ index }: { index: number }) {
 		<section
 			data-rubyos-window={index}
 			aria-label={`RubyOS ${index}`}
-			className="flex h-full min-h-0 flex-col overflow-hidden bg-bg font-sans text-fg"
+			className="relative h-full min-h-0 overflow-hidden bg-black font-sans text-fg"
 		>
-			<header className="flex flex-none items-center gap-2 border-b border-line bg-surface px-2.5 py-1">
+			<iframe
+				ref={iframe}
+				src={url}
+				title={`RubyOS ${index}`}
+				allow="clipboard-write; fullscreen; autoplay"
+				className="absolute inset-0 h-full w-full border-0 bg-black"
+				onLoad={handleLoad}
+				onError={() => setError("RubyOS failed to load in this window. Check the browser console, or reload this page.")}
+			/>
+
+			{/* The share panel floats over the top of the guest display so the guest keeps the full window body. */}
+			<div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-col">
+			<header className="pointer-events-auto flex flex-none items-center gap-2 border-b border-line/70 bg-surface/90 px-2.5 py-1 shadow-sm backdrop-blur">
 				<span aria-hidden="true" className={`h-1.5 w-1.5 flex-none rounded-full ${dotClass}`} />
 				<span className="flex-none text-[11.5px] font-medium whitespace-nowrap">RubyOS {index}</span>
 				<span className="min-w-0 flex-1 truncate text-[11px] text-muted" role="status" aria-live="polite" title={snap?.status || undefined}>
@@ -231,7 +243,7 @@ export function RubyOSWindow({ index }: { index: number }) {
 			</header>
 
 			{open && snap && (
-				<div className="flex max-h-[55%] flex-none flex-col gap-2 overflow-y-auto border-b border-line bg-bg px-2.5 py-2">
+				<div className="pointer-events-auto flex max-h-[min(55vh,360px)] flex-none flex-col gap-2 overflow-y-auto border-b border-line/70 bg-bg/90 px-2.5 py-2 shadow-lg backdrop-blur">
 					<div className="flex items-start gap-2.5">
 						<div className="flex-none overflow-hidden rounded-xl bg-white">
 							<QrCode value={snap.shareUrl} size={92} title={`RubyOS ${index} join QR code`} />
@@ -285,23 +297,13 @@ export function RubyOSWindow({ index }: { index: number }) {
 					)}
 				</div>
 			)}
-
-			<div className="relative min-h-0 flex-1 bg-black">
-				<iframe
-					ref={iframe}
-					src={url}
-					title={`RubyOS ${index}`}
-					allow="clipboard-write; fullscreen; autoplay"
-					className="absolute inset-0 h-full w-full border-0 bg-black"
-					onLoad={handleLoad}
-					onError={() => setError("RubyOS failed to load in this window. Check the browser console, or reload this page.")}
-				/>
-				{error && (
-					<div role="alert" className="pointer-events-none absolute inset-x-0 bottom-0 z-10 border-t border-err/30 bg-bg/90 px-3 py-2 text-[12px] text-err">
-						{error}
-					</div>
-				)}
 			</div>
+
+			{error && (
+				<div role="alert" className="pointer-events-none absolute inset-x-0 bottom-0 z-10 border-t border-err/30 bg-bg/90 px-3 py-2 text-[12px] text-err">
+					{error}
+				</div>
+			)}
 		</section>
 	);
 }
@@ -345,4 +347,23 @@ export function openRubyOS(): void {
 /** Open count RubyOS windows (for ?host=N: the main instance is 1, so N - 1 extras). */
 export function openRubyOSWindows(count: number): void {
 	for (let i = 0; i < count; i++) openRubyOS();
+}
+
+/**
+ * For ?host=N: wait for the main RubyOS Display window to open first (it opens
+ * maximized and focused when the guest takes /dev/fb0), then open the extra
+ * RubyOS windows on top of it; open them anyway after a timeout (e.g. a page
+ * whose guest never opens the display).
+ */
+export function autoOpenRubyOSWindows(count: number): void {
+	if (count <= 0) return;
+	const start = Date.now();
+	const tick = (): void => {
+		if (wm.get("display") || Date.now() - start > 30000) {
+			openRubyOSWindows(count);
+			return;
+		}
+		setTimeout(tick, 200);
+	};
+	tick();
 }
